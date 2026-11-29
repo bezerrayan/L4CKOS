@@ -39,10 +39,10 @@ const create = vi.fn();
 const resume = vi.fn();
 const resumeLatest = vi.fn();
 
-function seedLocalAttempt(userId: number, status: string, canStartNewAttempt = false, items = ITEMS) {
+function seedLocalAttempt(userId: number, status: string, canStartNewAttempt = false, items = ITEMS, now = Date.now()) {
   const storage = createUserAttemptStorage(userId);
-  getOrCreateStockAttemptId({ storage, items, createId: () => ATTEMPT });
-  saveStockAttemptStatus({ storage, items, attemptId: ATTEMPT, status: status as never, canStartNewAttempt });
+  getOrCreateStockAttemptId({ storage, items, createId: () => ATTEMPT, now });
+  saveStockAttemptStatus({ storage, items, attemptId: ATTEMPT, status: status as never, canStartNewAttempt, now });
 }
 
 function mount({ user = userA as typeof userA | null, items = [cartItem()] } = {}) {
@@ -268,6 +268,32 @@ describe("failures never cause an automatic second charge", () => {
     expect(await screen.findByText("Pagamento aprovado")).toBeTruthy();
     expect(screen.queryByText("Aguardando confirmação do pagamento")).toBeNull();
     expect(screen.queryByRole("link", { name: "Continuar pagamento" })).toBeNull();
+  });
+
+  it("a prior paid purchase does not hijack the same cart; an explicit new checkout uses a fresh attempt ID", async () => {
+    const oldAttemptCreatedAt = Date.now() - 1000;
+    seedLocalAttempt(userA.id, "paid", false, ITEMS, oldAttemptCreatedAt);
+    let newlyCreatedAttemptId = "";
+    resume.mockImplementation(({ attemptId }: { attemptId: string }) => Promise.resolve(body({
+      attemptId,
+      orderId: attemptId === newlyCreatedAttemptId ? "502" : "501",
+      status: attemptId === newlyCreatedAttemptId ? "pending" : "paid",
+    })));
+    create.mockImplementation(async (request: { attemptId: string }) => {
+      newlyCreatedAttemptId = request.attemptId;
+      return { attemptId: request.attemptId, orderId: "502", status: "pending", amountCents: 9990, replayed: false };
+    });
+    const { user } = mount({ user: userA, items: [cartItem({ addedAt: new Date(oldAttemptCreatedAt + 100) })] });
+
+    await fillCheckout(user);
+    await ready();
+    expect(screen.queryByText("Pagamento aprovado")).toBeNull();
+    await user.click(finalize());
+
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(newlyCreatedAttemptId).not.toBe(ATTEMPT);
+    expect(await screen.findByText("Pedido #502")).toBeTruthy();
+    expect(screen.queryByText("Pagamento aprovado")).toBeNull();
   });
 
   it("create reporting 'paid' is not a confirmation: only the backend resume can confirm", async () => {

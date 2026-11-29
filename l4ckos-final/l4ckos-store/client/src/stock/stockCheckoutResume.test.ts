@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createUserAttemptStorage } from "./attemptStorage";
-import { createStockCheckoutClient, findStoredStockAttemptId, listOpenStockAttempts, stockCartFingerprint, type StockCartLine } from "./stockCheckoutClient";
+import { ATTEMPTS_STORAGE_KEY, createStockCheckoutClient, findStoredStockAttemptId, getOrCreateStockAttemptId, listOpenStockAttempts, saveStockAttemptStatus, stockCartFingerprint, type StockCartLine } from "./stockCheckoutClient";
 
 const LINES: StockCartLine[] = [{ productId: 1, variantId: 11, quantity: 1, variants: [{ id: 11, productId: 1, size: "M", color: "Preto", active: true }] }];
 const OTHER_CART_LINES: StockCartLine[] = [{ productId: 2, variantId: 22, quantity: 1, variants: [{ id: 22, productId: 2, size: "G", color: "Branco", active: true }] }];
@@ -152,6 +152,64 @@ describe("network failure never produces a second charge", () => {
     await api.create(LINES, DELIVERY);
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[1][0].attemptId).toBe(create.mock.calls[0][0].attemptId);
+  });
+
+  it("a previously paid cart is not resumed as the current purchase; the next explicit create gets a fresh ID and keeps the old record", async () => {
+    const { api, storage } = client({
+      resume: vi.fn(),
+      resumeLatest: async () => attemptBody({ status: "paid", canStartNewAttempt: false }),
+      create: async request => created((request as { attemptId: string }).attemptId),
+    });
+    const previousAttemptId = "attempt-9999999999999999";
+    const oldItems = [{ productId: 1, variantId: 11, quantity: 1 }];
+    const newCartLines = [{ ...LINES[0], addedAtMs: 2000 }];
+    getOrCreateStockAttemptId({ storage, items: oldItems, createId: () => previousAttemptId, now: 1000 });
+    saveStockAttemptStatus({ storage, items: oldItems, attemptId: previousAttemptId, status: "paid", now: 1000 });
+
+    await expect(api.resume(newCartLines)).rejects.toThrow("STOCK_ATTEMPT_NOT_FOUND_ON_SERVER");
+    const next = await api.create(newCartLines, DELIVERY);
+
+    expect(next.attemptId).not.toBe(previousAttemptId);
+    const records = JSON.parse(storage.getItem(ATTEMPTS_STORAGE_KEY) ?? "[]") as Array<{ attemptId: string; status: string }>;
+    expect(records).toEqual(expect.arrayContaining([
+      expect.objectContaining({ attemptId: previousAttemptId, status: "paid" }),
+      expect.objectContaining({ attemptId: next.attemptId, status: "pending" }),
+    ]));
+  });
+
+  it("concurrent explicit create calls persist and reuse one new attempt ID", async () => {
+    const requestIds: string[] = [];
+    const { api } = client({
+      create: async request => {
+        const attemptId = (request as { attemptId: string }).attemptId;
+        requestIds.push(attemptId);
+        return created(attemptId);
+      },
+    });
+
+    await Promise.all([api.create(LINES, DELIVERY), api.create(LINES, DELIVERY)]);
+
+    expect(requestIds).toHaveLength(2);
+    expect(requestIds[0]).toBe(requestIds[1]);
+  });
+
+  it("a new cart timestamp still resumes and reuses an older server-side ambiguous attempt", async () => {
+    const serverAttemptId = "owner-server-attempt-000000000001";
+    const create = vi.fn(async () => created(serverAttemptId));
+    const { api, storage } = client({
+      resumeLatest: async () => attemptBody({ attemptId: serverAttemptId, status: "ambiguous" }),
+      create,
+    });
+    const previousAttemptId = "attempt-9999999999999999";
+    const oldItems = [{ productId: 1, variantId: 11, quantity: 1 }];
+    const newCartLines = [{ ...LINES[0], addedAtMs: 2000 }];
+    getOrCreateStockAttemptId({ storage, items: oldItems, createId: () => previousAttemptId, now: 1000 });
+    saveStockAttemptStatus({ storage, items: oldItems, attemptId: previousAttemptId, status: "pending", now: 1000 });
+
+    await expect(api.resume(newCartLines)).resolves.toMatchObject({ attemptId: serverAttemptId, status: "ambiguous" });
+    await api.create(newCartLines, DELIVERY);
+
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ attemptId: serverAttemptId }));
   });
 });
 

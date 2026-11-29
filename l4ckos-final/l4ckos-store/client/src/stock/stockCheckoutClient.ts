@@ -24,6 +24,8 @@ export type StockCartLine = {
   productId: number;
   variantId?: number;
   quantity: number;
+  /** Cart creation time, used only to distinguish a new cart intent from an older local attempt. */
+  addedAtMs?: number;
   variants?: readonly StockCatalogVariant[];
 };
 
@@ -32,14 +34,20 @@ export type StockCartLine = {
  * variant the cart already holds: price, stock and availability stay server-authoritative at create time.
  */
 export function stockLinesFromCart(items: readonly CartItem[]): StockCartLine[] {
-  return items.map(item => ({
-    productId: item.product.id,
-    variantId: item.variant?.variantId,
-    quantity: item.quantity,
-    variants: item.variant
-      ? [{ id: item.variant.variantId, productId: item.product.id, size: item.variant.size, color: item.variant.color, active: true, ...(item.variant.availableUnits === null ? {} : { stock: item.variant.availableUnits }) }]
-      : undefined,
-  }));
+  return items.map(item => {
+    const addedAtMs = item.addedAt instanceof Date
+      ? item.addedAt.getTime()
+      : new Date(item.addedAt as unknown as string).getTime();
+    return {
+      productId: item.product.id,
+      variantId: item.variant?.variantId,
+      quantity: item.quantity,
+      ...(Number.isSafeInteger(addedAtMs) && addedAtMs >= 0 ? { addedAtMs } : {}),
+      variants: item.variant
+        ? [{ id: item.variant.variantId, productId: item.product.id, size: item.variant.size, color: item.variant.color, active: true, ...(item.variant.availableUnits === null ? {} : { stock: item.variant.availableUnits }) }]
+        : undefined,
+    };
+  });
 }
 
 export type StockResumeStatus = StockAttemptResumeV1["status"];
@@ -201,8 +209,25 @@ export function saveStockAttemptStatus(input: {
   const previous = records.find(record => record.fingerprint === fingerprint && record.attemptId === input.attemptId);
   saveRecords(input.storage, [
     { fingerprint, attemptId: input.attemptId, createdAt: previous?.createdAt ?? input.now ?? Date.now(), status: input.status, canStartNewAttempt: input.canStartNewAttempt ?? false },
-    ...records.filter(record => record.fingerprint !== fingerprint),
+    // Keep settled purchases as local history, but replace stale open handles for this cart.
+    ...records.filter(record => record.fingerprint !== fingerprint || (record.attemptId !== input.attemptId && record.status === "paid")),
   ]);
+}
+
+function storeNewAttempt(storage: StockAttemptStorage, records: StockAttemptRecord[], fingerprint: string, attemptId: string, now: number) {
+  saveRecords(storage, [
+    { fingerprint, attemptId, createdAt: now, status: "pending" },
+    ...records.filter(record => record.fingerprint !== fingerprint || record.status === "paid"),
+  ]);
+}
+
+function cartIntentIsNewerThanAttempt(lines: readonly StockCartLine[], record: StockAttemptRecord): boolean {
+  const addedAt = lines.reduce((latest, line) => Number.isSafeInteger(line.addedAtMs) ? Math.max(latest, line.addedAtMs!) : latest, -1);
+  return addedAt >= 0 && addedAt > record.createdAt;
+}
+
+function currentCartAttempt(records: StockAttemptRecord[], fingerprint: string, lines: readonly StockCartLine[]): StockAttemptRecord | undefined {
+  return records.find(record => record.fingerprint === fingerprint && !cartIntentIsNewerThanAttempt(lines, record));
 }
 
 export type StockCheckoutTransport = {
@@ -228,12 +253,15 @@ export function createStockCheckoutClient(input: {
       const now = input.now?.() ?? Date.now();
       const fingerprint = stockCartFingerprint(items);
       const records = loadRecords(input.storage, now);
-      const previous = records.find(record => record.fingerprint === fingerprint);
+      const previous = currentCartAttempt(records, fingerprint, lines);
+      const supersededLocalAttempt = !previous && records.some(record => record.fingerprint === fingerprint && cartIntentIsNewerThanAttempt(lines, record));
       let attemptId: string;
-      if (previous?.canStartNewAttempt && REPLACEABLE_STATUSES.has(previous.status)) {
+      if (previous?.status === "paid" || (previous?.canStartNewAttempt && REPLACEABLE_STATUSES.has(previous.status)) || supersededLocalAttempt) {
         attemptId = (input.createId ?? (() => globalThis.crypto.randomUUID()))();
         if (!/^[A-Za-z0-9_-]{16,120}$/.test(attemptId)) return fail("STOCK_ATTEMPT_ID_INVALID");
-        saveRecords(input.storage, [{ fingerprint, attemptId, createdAt: now, status: "pending" }, ...records.filter(record => record.fingerprint !== fingerprint)]);
+        storeNewAttempt(input.storage, records, fingerprint, attemptId, now);
+      } else if (previous) {
+        attemptId = previous.attemptId;
       } else {
         attemptId = getOrCreateStockAttemptId({ storage: input.storage, items, createId: input.createId ?? (() => globalThis.crypto.randomUUID()), now });
       }
@@ -261,10 +289,13 @@ export function createStockCheckoutClient(input: {
     async resume(lines: readonly StockCartLine[]): Promise<StockAttemptResumeV1> {
       if (!input.enabled) return fail("PUBLIC_CHECKOUT_DISABLED");
       const items = identityItems(lines);
-      const attemptId = findStoredStockAttemptId({ storage: input.storage, items, now: input.now?.() });
-      // Owner-scoped on the server. Only an attempt still in flight may block a new one: a settled or
-      // dead attempt (paid/failed/expired/cancelled) belongs to an older purchase and must never be
-      // shown as pending, confirm this cart, or clear it.
+      const now = input.now?.() ?? Date.now();
+      const fingerprint = stockCartFingerprint(items);
+      const previous = currentCartAttempt(loadRecords(input.storage, now), fingerprint, lines);
+      const attemptId = previous?.attemptId ?? null;
+      // Owner-scoped on the server. A payment that just settled from a locally open attempt confirms
+      // this checkout. A paid attempt already stored before this checkout is an older purchase and
+      // must not be shown as this cart's result or clear it.
       const fromServerLatest = async (): Promise<StockAttemptResumeV1> => {
         const latest = await input.transport.resumeLatest!(items);
         if (latest == null) return fail("STOCK_ATTEMPT_NOT_FOUND_ON_SERVER");
@@ -318,16 +349,13 @@ export function createStockCheckoutClient(input: {
       const fingerprint = stockCartFingerprint(items);
       const now = input.now?.() ?? Date.now();
       const records = loadRecords(input.storage, now);
-      const previous = records.find(record => record.fingerprint === fingerprint);
-      if (!previous || !previous.canStartNewAttempt || !["failed", "expired", "cancelled"].includes(previous.status)) {
+      const previous = currentCartAttempt(records, fingerprint, lines);
+      if (!previous || (previous.status !== "paid" && (!previous.canStartNewAttempt || !REPLACEABLE_STATUSES.has(previous.status)))) {
         return fail("STOCK_ATTEMPT_NOT_DEFINITIVELY_TERMINAL");
       }
       const attemptId = (input.createId ?? (() => globalThis.crypto.randomUUID()))();
       if (!/^[A-Za-z0-9_-]{16,120}$/.test(attemptId)) return fail("STOCK_ATTEMPT_ID_INVALID");
-      saveRecords(input.storage, [
-        { fingerprint, attemptId, createdAt: now, status: "pending" },
-        ...records.filter(record => record.fingerprint !== fingerprint),
-      ]);
+      storeNewAttempt(input.storage, records, fingerprint, attemptId, now);
       return attemptId;
     },
   };
