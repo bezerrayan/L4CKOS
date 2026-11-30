@@ -55,19 +55,17 @@ describe("exclusiveDrops.forProduct public catalog gate", () => {
   it.each([
     ["Clã XIV Bis", publicProduct("Clã XIV Bis")],
     ["Clã 14 Bis alias", publicProduct("Camiseta Clã 14 Bis — edição")],
-    ["exclusive SKU", publicProduct("Produto comercial aparente", "XIV-BIS-DROP-M")],
-    ["QA-STAGING with normal SKU", publicProduct("[QA-STAGING] Fixture", "REAL-PT-M")],
-  ])("returns NOT_FOUND before reading drop metadata for restricted product (%s)", async (_case, product) => {
+    ["commercial SKU marker", publicProduct("Produto comercial", "XIV-BIS-BLACK-M")],
+  ])("keeps drop metadata lookup available for commercial marker (%s)", async (_case, product) => {
     mocks.getProductByIdWithDetails.mockResolvedValue(product);
     mocks.productDrop.mockResolvedValue(publicDrop);
     mocks.getExclusiveStore.mockResolvedValue({ productDrop: mocks.productDrop });
 
-    await expect(caller().forProduct({ productId: 8 })).rejects.toMatchObject({ code: "NOT_FOUND" });
-    expect(mocks.getExclusiveStore).not.toHaveBeenCalled();
-    expect(mocks.productDrop).not.toHaveBeenCalled();
+    await expect(caller().forProduct({ productId: 8 })).resolves.toEqual(publicDrop);
+    expect(mocks.productDrop).toHaveBeenCalledWith(8, null);
   });
 
-  it("blocks a public drop when any inactive or unselected variant carries a restricted SKU", async () => {
+  it("does not treat an inactive marker SKU as a product-level restriction", async () => {
     mocks.getProductByIdWithDetails.mockResolvedValue({
       ...publicProduct("City Noise"),
       variants: [
@@ -75,6 +73,14 @@ describe("exclusiveDrops.forProduct public catalog gate", () => {
         { id: 82, sku: "14B-DROP-BR-G", isActive: 0 },
       ],
     });
+    mocks.getExclusiveStore.mockResolvedValue({ productDrop: mocks.productDrop });
+
+    await expect(caller().forProduct({ productId: 8 })).resolves.toEqual(publicDrop);
+    expect(mocks.productDrop).toHaveBeenCalledWith(8, null);
+  });
+
+  it("keeps QA catalog products hidden", async () => {
+    mocks.getProductByIdWithDetails.mockResolvedValue(publicProduct("[QA-STAGING] Fixture", "REAL-PT-M"));
     mocks.getExclusiveStore.mockResolvedValue({ productDrop: mocks.productDrop });
 
     await expect(caller().forProduct({ productId: 8 })).rejects.toMatchObject({ code: "NOT_FOUND" });

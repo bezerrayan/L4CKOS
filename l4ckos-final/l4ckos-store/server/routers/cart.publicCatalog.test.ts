@@ -37,18 +37,27 @@ describe("server cart public catalog gate", () => {
     expect(mocks.addToCart).toHaveBeenCalledWith(17, 5, 1);
   });
 
-  it.each([
-    ["QA label", "[QA-STAGING] Fixture", "REAL-PT-M"],
-    ["Clã name", "Clã XIV Bis", "REAL-PT-M"],
-    ["exclusive SKU", "Produto legítimo aparente", "CLA-XIV-BIS-P"],
-  ])("rejects direct-ID cart entry for %s without revealing catalog details", async (_case, name, sku) => {
-    mocks.getProductByIdWithDetails.mockResolvedValue(product(name, sku));
+  it("preserves QA protection while allowing the commercial XIV Bis name", async () => {
+    mocks.getProductByIdWithDetails.mockResolvedValue(product("Clã XIV Bis"));
+    await expect(caller().add({ productId: 5, quantity: 1 })).resolves.toEqual({ success: true });
+    expect(mocks.assertCanAddToServerCart).toHaveBeenCalledOnce();
+    expect(mocks.addToCart).toHaveBeenCalledWith(17, 5, 1);
+
+    vi.clearAllMocks();
+    mocks.getProductByIdWithDetails.mockResolvedValue(product("[QA-STAGING] Fixture"));
     await expect(caller().add({ productId: 5, quantity: 1 })).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(mocks.assertCanAddToServerCart).not.toHaveBeenCalled();
     expect(mocks.addToCart).not.toHaveBeenCalled();
   });
 
-  it("omits pre-existing restricted and QA entries from the cart projection", async () => {
+  it("allows a commercial SKU containing the former collaboration marker", async () => {
+    mocks.getProductByIdWithDetails.mockResolvedValue(product("Produto comercial", "CLA-XIV-BIS-P"));
+    await expect(caller().add({ productId: 5, quantity: 1 })).resolves.toEqual({ success: true });
+    expect(mocks.assertCanAddToServerCart).toHaveBeenCalledOnce();
+    expect(mocks.addToCart).toHaveBeenCalledWith(17, 5, 1);
+  });
+
+  it("omits a pre-existing QA entry from the cart projection", async () => {
     mocks.getCartItems.mockResolvedValue([
       { id: 1, productId: 5, quantity: 1 },
       { id: 2, productId: 6, quantity: 1 },
@@ -59,8 +68,17 @@ describe("server cart public catalog gate", () => {
       : id === 6 ? product("[QA-STAGING] Fixture") : product("Clã XIV Bis"));
 
     const result = await caller().list();
-    expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ id: 1, product: { name: "Produto comercial legítimo" } });
-    expect(JSON.stringify(result)).not.toMatch(/QA-STAGING|Clã XIV Bis|CLA-XIV/);
+    expect(result).toHaveLength(2);
+    expect(result.map(row => row.product.name)).toEqual(["Produto comercial legítimo", "Clã XIV Bis"]);
+    expect(JSON.stringify(result)).not.toMatch(/QA-STAGING/);
+  });
+
+  it("rejects direct-ID cart entry for a QA label without revealing catalog details", async () => {
+    const name = "[QA-STAGING] Fixture";
+    const sku = "REAL-PT-M";
+    mocks.getProductByIdWithDetails.mockResolvedValue(product(name, sku));
+    await expect(caller().add({ productId: 5, quantity: 1 })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mocks.assertCanAddToServerCart).not.toHaveBeenCalled();
+    expect(mocks.addToCart).not.toHaveBeenCalled();
   });
 });

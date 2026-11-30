@@ -388,7 +388,7 @@ export async function createCheckoutHandler(req: Request, res: Response) {
 
     // This legacy endpoint can only charge an existing order. Revalidate its
     // persisted lines before any Asaas customer/checkout request so historical
-    // PREORDER or restricted collaboration orders cannot bypass modern checkout.
+    // PREORDER or otherwise unavailable catalog items cannot bypass modern checkout.
     const orderItems = await getOrderReservationItems(order.id);
     if (!orderItems.length) {
       sendControllerError(res, 409, "CHECKOUT_ORDER_ITEMS_UNAVAILABLE", "Não foi possível validar os itens deste pedido.");
@@ -398,7 +398,7 @@ export async function createCheckoutHandler(req: Request, res: Response) {
       sendControllerError(res, 409, "CHECKOUT_PREORDER_DISABLED", "A pré-venda ainda não está disponível para compra.");
       return;
     }
-    // Whole-product exclusivity: name or ANY persisted SKU (active or not), not only the purchased line. If the policy
+    // Recheck the shared public availability policy for the order snapshot before provider IO. If the policy
     // cannot be evaluated this throws and the generic catch below fails closed, before any provider call.
     if (
       orderItems.some(item => isRestrictedPublicPurchase(item.productName, item.sku)) ||

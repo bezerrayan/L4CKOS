@@ -93,12 +93,22 @@ describe("products.reviewCreate", () => {
   });
 });
 
-describe("public product reviews hide restricted catalog rows", () => {
+describe("public product reviews hide QA catalog rows", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it.each(["Clã XIV Bis", "CLAN XIV-BIS", "[QA-STAGING] Fixture"])("returns NOT_FOUND for %s", async name => {
+  it("allows review reads for a commercial XIV Bis product", async () => {
+    const response = { summary: { total: 0, average: 0 }, reviews: [] };
     dbMocks.getProductByIdWithDetails.mockResolvedValue({
-      id: 7, name, variants: [{ sku: "QA-FIXTURE-M", price: 7990, stock: 9 }],
+      id: 7, name: "Clã XIV Bis", variants: [{ sku: "XIV-BIS-BLACK-M", price: 12900, stock: 9 }],
+    });
+    dbMocks.getProductReviews.mockResolvedValue(response);
+    await expect(publicCaller().reviews(7)).resolves.toEqual(response);
+    expect(dbMocks.getProductReviews).toHaveBeenCalledWith(7);
+  });
+
+  it("returns NOT_FOUND for QA products", async () => {
+    dbMocks.getProductByIdWithDetails.mockResolvedValue({
+      id: 7, name: "[QA-STAGING] Fixture", variants: [{ sku: "QA-FIXTURE-M", price: 7990, stock: 9 }],
     });
     await expect(publicCaller().reviews(7)).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(dbMocks.getProductReviews).not.toHaveBeenCalled();

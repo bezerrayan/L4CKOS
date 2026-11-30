@@ -47,8 +47,8 @@ export const productsRouter = router({
     )
     .query(async ({ input }) => {
       let products = await getProducts();
-      // Restricted collaborations are absent from every public catalog projection,
-      // independent of search, category, or in-stock filters.
+      // Catalog rows marked unavailable and explicit QA products stay absent from
+      // every public projection, independent of search and category filters.
       products = products.filter(p => p.publicPurchaseAllowed !== false && !isPublicProductUnavailable(p.name));
 
       if (input.category) {

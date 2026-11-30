@@ -26,7 +26,7 @@ describe("public sellable variant projection", () => {
     });
   });
 
-  it("returns NOT_FOUND for a generic product whose persisted SKU starts with 14B", async () => {
+  it("returns commercial availability when a SKU starts with the former 14B marker", async () => {
     catalog.getPublicProductVariants.mockResolvedValue({
       product: {
         id: 27, name: "Camiseta comum", salesMode: "STOCK", productionBatch: null,
@@ -36,10 +36,13 @@ describe("public sellable variant projection", () => {
       variants: [{ variantId: 91, color: "Preto", size: "M", price: 8990, availableUnits: 3 }],
     });
 
-    await expect(caller().sellableVariants(27)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(caller().sellableVariants(27)).resolves.toMatchObject({
+      productId: 27, publicPurchaseAllowed: true,
+      variants: [{ variantId: 91, available: true, availableUnits: 3 }],
+    });
   });
 
-  it("blocks the whole product when an inactive persisted variant has a 14B SKU", async () => {
+  it("does not let an inactive marker SKU block another valid commercial variant", async () => {
     catalog.getPublicProductVariants.mockResolvedValue({
       product: {
         id: 30, name: "Camiseta comum", salesMode: "STOCK", productionBatch: null,
@@ -52,10 +55,13 @@ describe("public sellable variant projection", () => {
       variants: [{ variantId: 98, color: "Branco", size: "G", price: 8990, availableUnits: 2 }],
     });
 
-    await expect(caller().sellableVariants(30)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(caller().sellableVariants(30)).resolves.toMatchObject({
+      productId: 30, publicPurchaseAllowed: true,
+      variants: [{ variantId: 98, available: true, availableUnits: 2 }],
+    });
   });
 
-  it("blocks every combination when a product has mixed ordinary and 14B SKUs", async () => {
+  it("returns each available variant when a product has mixed ordinary and 14B SKUs", async () => {
     catalog.getPublicProductVariants.mockResolvedValue({
       product: {
         id: 28, name: "Camiseta comum", salesMode: "STOCK", productionBatch: null,
@@ -68,10 +74,16 @@ describe("public sellable variant projection", () => {
       ],
     });
 
-    await expect(caller().sellableVariants(28)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(caller().sellableVariants(28)).resolves.toMatchObject({
+      productId: 28, publicPurchaseAllowed: true,
+      variants: [
+        expect.objectContaining({ variantId: 92, available: true }),
+        expect.objectContaining({ variantId: 93, available: true }),
+      ],
+    });
   });
 
-  it.each(["Clã 14 Bis", "Clã XIV Bis", "CLAN XIV-BIS"]) ("returns NOT_FOUND for exclusive product %s", async name => {
+  it.each(["Clã 14 Bis", "Clã XIV Bis", "CLAN XIV-BIS"]) ("returns availability for commercial product %s", async name => {
     catalog.getPublicProductVariants.mockResolvedValue({
       product: {
         id: 29, name, salesMode: "STOCK", productionBatch: null,
@@ -81,7 +93,10 @@ describe("public sellable variant projection", () => {
       variants: [{ variantId: 94, color: "Preto", size: "M", price: 8990, availableUnits: 1 }],
     });
 
-    await expect(caller().sellableVariants(29)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(caller().sellableVariants(29)).resolves.toMatchObject({
+      productId: 29, publicPurchaseAllowed: true,
+      variants: [{ variantId: 94, available: true, availableUnits: 1 }],
+    });
   });
 
   it("does not use aggregate product stock when a variant is inactive or depleted", async () => {

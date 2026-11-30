@@ -28,7 +28,6 @@ describe("commercial purchase methods, independent of provider/webhook observati
  });
  it.each([
   {label:"legacy PREORDER",items:[{salesModeAtPurchase:"PREORDER",productName:"Synthetic batch item",sku:"SYN-1"}],status:409,code:"CHECKOUT_PREORDER_DISABLED"},
-  {label:"restricted Clã 14 Bis",items:[{salesModeAtPurchase:"STOCK",productName:"Camiseta Clã 14 Bis",sku:"14B-TEST"}],status:403,code:"CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION"},
   {label:"unverifiable empty order",items:[],status:409,code:"CHECKOUT_ORDER_ITEMS_UNAVAILABLE"},
  ])("legacy REST checkout rejects $label before any provider side effect",async ({items,status,code})=>{
   vi.stubEnv("NODE_ENV","test");vi.stubEnv("PUBLIC_SITE_MODE","store");vi.stubEnv("PUBLIC_CHECKOUT_ENABLED","true");
@@ -44,7 +43,7 @@ describe("commercial purchase methods, independent of provider/webhook observati
   expect(order).toHaveBeenCalledOnce();expect(lines).toHaveBeenCalledWith(901);
   expect(customer).not.toHaveBeenCalled();expect(claim).not.toHaveBeenCalled();expect(ax.get).not.toHaveBeenCalled();expect(ax.post).not.toHaveBeenCalled();
  });
- describe("legacy REST checkout: whole-product exclusivity (every persisted SKU, active or not)",()=>{
+ describe("legacy REST checkout: server-classified product availability",()=>{
   const prepare=()=>{
    vi.stubEnv("NODE_ENV","test");vi.stubEnv("PUBLIC_SITE_MODE","store");vi.stubEnv("PUBLIC_CHECKOUT_ENABLED","true");
    vi.stubEnv("APP_ENV","");vi.stubEnv("EMAIL_ENV","");vi.stubEnv("CORS_ORIGINS","https://staging.example.invalid");
@@ -61,7 +60,7 @@ describe("commercial purchase methods, independent of provider/webhook observati
    expect(s.user).not.toHaveBeenCalled();expect(s.claim).not.toHaveBeenCalled();expect(s.mark).not.toHaveBeenCalled();
    expect(ax.get).not.toHaveBeenCalled();expect(ax.post).not.toHaveBeenCalled();
   };
-  it("a generic-name product that carries a restricted SKU is refused before customer, claim or charge",async ()=>{
+  it("a product classified by the server policy as restricted is refused before customer, claim or charge",async ()=>{
    const {spies,run}=prepare();const policy=vi.spyOn(db,"isLegacyCheckoutOrderRestricted").mockResolvedValue(true);
    const result=await run();
    expect(policy).toHaveBeenCalledWith(902);
@@ -76,7 +75,7 @@ describe("commercial purchase methods, independent of provider/webhook observati
    expect(JSON.stringify(result.body)).not.toMatch(/secret-detail|db down/);
    noSideEffects(spies);
   });
-  it("race: an exclusive SKU found by the locked claim is rejected before customer or Asaas IO",async ()=>{
+  it("a restriction found by the locked claim is rejected before customer or Asaas IO",async ()=>{
    const {spies,run}=prepare();
    vi.spyOn(db,"isLegacyCheckoutOrderRestricted").mockResolvedValue(false); // initial read sees ordinary catalog
    spies.claim.mockRejectedValue(Object.assign(new Error("restricted under product/variant locks"),{code:"CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION"}));
@@ -122,8 +121,10 @@ describe("commercial purchase methods, independent of provider/webhook observati
    expect(JSON.stringify(result.body)).not.toMatch(/internal/);
    expect(spies.claim).toHaveBeenCalledOnce();expect(spies.mark).not.toHaveBeenCalled();expect(ax.post).not.toHaveBeenCalled();
   });
-  it("an ordinary product proceeds past the policy (control)",async ()=>{
-   const {spies,run}=prepare();vi.spyOn(db,"isLegacyCheckoutOrderRestricted").mockResolvedValue(false);
+  it("a commercial XIV Bis name and SKU proceed past the legacy route policy",async ()=>{
+   const {spies,run}=prepare();
+   spies.lines.mockResolvedValue([{salesModeAtPurchase:"STOCK",productName:"Camiseta Clã XIV Bis",sku:"14B-XIV-BLACK-M"}] as any);
+   vi.spyOn(db,"isLegacyCheckoutOrderRestricted").mockResolvedValue(false);
    spies.claim.mockResolvedValue({id:902} as any);
    spies.user.mockResolvedValue(undefined as any); // stops right after the policy, at customer lookup
    const result=await run();

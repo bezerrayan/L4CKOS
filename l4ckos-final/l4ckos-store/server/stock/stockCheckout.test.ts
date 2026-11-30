@@ -392,12 +392,8 @@ describe("local STOCK checkout core", () => {
   });
 
   it.each([
-    ["restricted product name", "Clã 14 Bis", [variant()]],
     ["QA-STAGING product with a normal SKU", "[QA-STAGING] Fixture", [variant()]],
     ["QA-STAGING product with a malformed QA SKU", "[QA-STAGING] Fixture", [variant({ sku: "not-a-valid-qa-sku" })]],
-    ["selected 14B SKU", "Synthetic STOCK product", [variant({ sku: "14B-DROP-PT-M" })]],
-    ["mixed SKUs with common selected", "Synthetic STOCK product", [variant(), variant({ id: 9, sku: "14B-DROP-BR-G", size: "G", active: true })]],
-    ["inactive 14B SKU with common selected", "Synthetic STOCK product", [variant(), variant({ id: 9, sku: "14B-DROP-BR-G", size: "G", active: false })]],
   ] as const)("blocks V1 STOCK checkout for %s before attempt, reservation, or provider effects", async (_scenario, name, variants) => {
     const store = new MemoryStockStore([...variants]);
     store.productNames.set(4, name);
@@ -412,7 +408,23 @@ describe("local STOCK checkout core", () => {
     expect(payments.calls).toBe(0);
   });
 
-  it("does not replay an existing V1 payment after current catalog becomes restricted", async () => {
+  it.each([
+    ["name marker", "Clã 14 Bis", [variant()]],
+    ["selected 14B SKU", "Synthetic STOCK product", [variant({ sku: "14B-DROP-PT-M" })]],
+    ["inactive marker SKU alongside a selected variant", "Synthetic STOCK product", [variant(), variant({ id: 9, sku: "XIV-BIS-DROP-BR-G", size: "G", active: false })]],
+  ] as const)("allows a public STOCK checkout with commercial %s", async (_scenario, name, variants) => {
+    const store = new MemoryStockStore([...variants]);
+    store.productNames.set(4, name);
+    const payments = provider();
+
+    await expect(createStockCheckout({ enabled: true, store, provider: payments, request: request(`attempt-commercial-${String(_scenario).replaceAll(" ", "-")}-001`) }))
+      .resolves.toMatchObject({ replayed: false });
+    expect(store.attempts.size).toBe(1);
+    expect(store.reserved.size).toBe(1);
+    expect(payments.calls).toBe(1);
+  });
+
+  it("replays an existing V1 payment when the catalog later carries a former marker SKU", async () => {
     const store = new MemoryStockStore([variant()]);
     const payments = provider();
     const requestBody = request("attempt-policy-replay-001");
@@ -420,7 +432,7 @@ describe("local STOCK checkout core", () => {
     store.variants.set(9, variant({ id: 9, sku: "14B-DROP-BR-G", size: "G", active: false }));
 
     await expect(createStockCheckout({ enabled: true, store, provider: payments, request: requestBody }))
-      .rejects.toMatchObject({ code: "CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION" });
+      .resolves.toMatchObject({ replayed: true });
     expect(payments.calls).toBe(1);
     expect(store.purchaseCatalogLockModes.at(-1)).toBe(true);
   });

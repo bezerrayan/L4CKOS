@@ -1,16 +1,13 @@
 /**
- * Legacy `POST /api/payments/create-checkout`: exclusivity policy over EVERY persisted SKU of the product.
+ * Legacy `POST /api/payments/create-checkout`: marker-based commercial checkout policy.
  *
  * Disposable-MySQL integration test. It is skipped unless L4CKOS_LEGACY_CHECKOUT_MYSQL_URL points at a loopback
  * `l4ckos_test_*` database that already carries the V6 + STOCK schema chain (see the legacy-checkout evidence notes).
  * Nothing here touches a remote database, Railway, Asaas or any other external service (axios is mocked and counted).
  */
 import mysql from "mysql2/promise";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createVariantOptionKey } from "./database/productVariantIdentity";
-
-const ax = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
-vi.mock("axios", () => ({ default: { create: () => ax, isAxiosError: () => false } }));
 
 const url = process.env.L4CKOS_LEGACY_CHECKOUT_MYSQL_URL ?? "";
 const suite = url ? describe : describe.skip;
@@ -63,16 +60,7 @@ async function snapshot(orderId: number) {
   return { orders, reservations, items, claims: claims.length, totals: { ...totals } };
 }
 
-async function callHandler(orderId: number) {
-  const { createCheckoutHandler } = await import("./controllers/paymentController");
-  const req = { authUser: { id: userId }, body: { orderId, redirectUrl: "https://staging.example.invalid/return", billingTypes: ["PIX"] }, ip: "local" };
-  let status = 0; let body: any;
-  const res = { status(code: number) { status = code; return this; }, json(value: unknown) { body = value; return this; } };
-  await createCheckoutHandler(req as any, res as any);
-  return { status, body, code: body?.error?.code ?? body?.code };
-}
-
-suite("legacy create-checkout: every persisted SKU is covered by the exclusivity policy", () => {
+suite("legacy create-checkout: name/SKU collaboration markers do not block commercial products", () => {
   const prior = { ...process.env };
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
@@ -82,48 +70,46 @@ suite("legacy create-checkout: every persisted SKU is covered by the exclusivity
     userId = Number(user.insertId);
     vi.resetModules();
   });
-  beforeEach(() => {
-    vi.stubEnv("PUBLIC_SITE_MODE", "store");
-    vi.stubEnv("PUBLIC_CHECKOUT_ENABLED", "true");
-    vi.stubEnv("CORS_ORIGINS", "https://staging.example.invalid");
-    vi.stubEnv("EMAIL_ENV", "");
-    ax.post.mockReset(); ax.get.mockReset();
-  });
-  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
   afterAll(async () => {
     await conn?.end();
     process.env.DATABASE_URL = prior.DATABASE_URL;
   });
 
-  const blockedScenarios: [string, OrderSeed][] = [
+  const commercialScenarios: [string, OrderSeed][] = [
     ["generic name + ordinary purchased SKU + INACTIVE 14B variant", {
       productName: "Camiseta comum A", purchasedIndex: 0,
       variants: [{ sku: "CAM-A-PT-M", isActive: 1, color: "Preto", size: "M" }, { sku: "14B-CAM-A-BR-G", isActive: 0, color: "Branco", size: "G" }] }],
     ["generic name + ordinary purchased SKU + ACTIVE 14B variant (mixed SKUs)", {
       productName: "Camiseta comum B", purchasedIndex: 0,
       variants: [{ sku: "CAM-B-PT-M", isActive: 1, color: "Preto", size: "M" }, { sku: "14B-CAM-B-BR-G", isActive: 1, color: "Branco", size: "G" }] }],
-    ["restricted name with ordinary SKUs", {
+    ["XIV Bis product name with ordinary SKU", {
       productName: "Camiseta Clã 14 Bis", purchasedIndex: 0,
       variants: [{ sku: "CAM-C-PT-M", isActive: 1, color: "Preto", size: "M" }] }],
   ];
 
-  it.each(blockedScenarios)("blocks the whole product before any provider call or durable claim: %s", async (_label, scenario) => {
+  it.each(commercialScenarios)("allows the locked legacy claim for %s", async (_label, scenario) => {
     const { orderId } = await seed(scenario);
-    const before = await snapshot(orderId);
+    const db = await import("./db");
 
-    const result = await callHandler(orderId);
-
-    expect(result.status).toBe(403);
-    expect(result.code).toBe("CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION");
-    expect(JSON.stringify(result.body)).not.toMatch(/14b|sku|variant/i); // no internal detail is revealed
-    expect(ax.get).not.toHaveBeenCalled();
-    expect(ax.post).not.toHaveBeenCalled();
-    const after = await snapshot(orderId);
-    expect(after.claims).toBe(0);
-    expect(after).toEqual(before); // no order/reservation/audit row was created or changed
+    await expect(db.isLegacyCheckoutOrderRestricted(orderId)).resolves.toBe(false);
+    await expect(db.reserveExternalCheckoutCreation(orderId, userId)).resolves.toMatchObject({ id: orderId });
+    expect((await snapshot(orderId)).claims).toBe(1);
   });
 
-  it("re-checks under the transaction locks: a restricted SKU added after the pre-check is still refused, with no claim", async () => {
+  it("continues to reject QA-classified products before recording a legacy claim", async () => {
+    const { orderId } = await seed({
+      productName: "[QA-STAGING] Synthetic fixture", purchasedIndex: 0,
+      variants: [{ sku: "QA-PT-M", isActive: 1, color: "Preto", size: "M" }],
+    });
+    const db = await import("./db");
+    const before = await snapshot(orderId);
+
+    await expect(db.isLegacyCheckoutOrderRestricted(orderId)).resolves.toBe(true);
+    await expect(db.reserveExternalCheckoutCreation(orderId, userId)).rejects.toMatchObject({ code: "CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION" });
+    expect(await snapshot(orderId)).toEqual(before);
+  });
+
+  it("allows a commercial marker SKU added before the transaction-locked claim", async () => {
     const ref = await seed({
       productName: "Camiseta comum D", purchasedIndex: 0,
       variants: [{ sku: "CAM-D-PT-M", isActive: 1, color: "Preto", size: "M" }] });
@@ -131,55 +117,8 @@ suite("legacy create-checkout: every persisted SKU is covered by the exclusivity
     await conn.query(
       "INSERT INTO productVariants (productId, name, sku, price, stock, size, color, optionKey, isActive) VALUES (?,?,?,?,?,?,?,?,0)",
       [ref.productId, "Branco / G", "14B-CAM-D-BR-G", 8990, 0, "G", "Branco", createVariantOptionKey("Branco", "G")]);
-    const before = await snapshot(ref.orderId);
-
     const db = await import("./db");
-    await expect(db.reserveExternalCheckoutCreation(ref.orderId, userId)).rejects.toMatchObject({ code: "CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION" });
-
-    const after = await snapshot(ref.orderId);
-    expect(after.claims).toBe(0);
-    expect(after).toEqual(before);
-  });
-
-  it("controller race: a SKU added after the initial read is refused before Asaas and leaves no durable claim", async () => {
-    const ref = await seed({
-      productName: "Camiseta comum F", purchasedIndex: 0,
-      variants: [{ sku: "CAM-F-PT-M", isActive: 1, color: "Preto", size: "M" }],
-    });
-    vi.stubEnv("ASAAS_API_KEY", "$aact_hmlg_synthetic-local-key");
-    vi.stubEnv("ASAAS_API_URL", "https://api-sandbox.asaas.com/v3");
-    vi.stubEnv("ASAAS_ENV", "sandbox");
-    const db = await import("./db");
-    const originalPolicy = db.isLegacyCheckoutOrderRestricted.bind(db);
-    let inserted = false;
-    vi.spyOn(db, "isLegacyCheckoutOrderRestricted").mockImplementation(async orderId => {
-      const initialResult = await originalPolicy(orderId);
-      if (orderId === ref.orderId && !inserted) {
-        inserted = true;
-        await conn.query(
-          "INSERT INTO productVariants (productId, name, sku, price, stock, size, color, optionKey, isActive) VALUES (?,?,?,?,?,?,?,?,0)",
-          [ref.productId, "Branco / G", "14B-CAM-F-BR-G", 8990, 0, "G", "Branco", createVariantOptionKey("Branco", "G")],
-        );
-      }
-      return initialResult;
-    });
-    const before = await snapshot(ref.orderId);
-
-    const result = await callHandler(ref.orderId);
-
-    expect(inserted).toBe(true);
-    expect(result.status).toBe(403);
-    expect(result.code).toBe("CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION");
-    expect(ax.get).not.toHaveBeenCalled();
-    expect(ax.post).not.toHaveBeenCalled();
-    expect(await snapshot(ref.orderId)).toEqual(before);
-  });
-
-  it("control: an ordinary product with no 14B SKU is not blocked by the policy (claim is recorded)", async () => {
-    const ref = await seed({
-      productName: "Camiseta comum E", purchasedIndex: 0,
-      variants: [{ sku: "CAM-E-PT-M", isActive: 1, color: "Preto", size: "M" }, { sku: "CAM-E-BR-G", isActive: 0, color: "Branco", size: "G" }] });
-    const db = await import("./db");
+    await expect(db.isLegacyCheckoutOrderRestricted(ref.orderId)).resolves.toBe(false);
     await expect(db.reserveExternalCheckoutCreation(ref.orderId, userId)).resolves.toMatchObject({ id: ref.orderId });
     expect((await snapshot(ref.orderId)).claims).toBe(1);
   });
