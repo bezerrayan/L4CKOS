@@ -1,25 +1,10 @@
-function compactIdentity(value: string | null | undefined) {
-  return String(value ?? "")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-}
-
-/** Partnership products remain closed until a server-side authorization contract exists. */
+/** Explicitly exclusive partnership products remain unavailable to public checkout. */
 export function isRestrictedPublicPurchase(
-  name: string | null | undefined,
-  skuOrSkus?: string | null | readonly (string | null | undefined)[],
+  _name: string | null | undefined,
+  _skuOrSkus?: string | null | readonly (string | null | undefined)[],
   partnershipExclusive = false,
 ) {
-  if (partnershipExclusive === true) return true;
-  const normalizedName = compactIdentity(name);
-  if (["claxivbis", "clanxivbis", "cla14bis", "clan14bis", "xivbis", "14bis"].some(marker => normalizedName.includes(marker))) return true;
-  const skus = typeof skuOrSkus === "string" || skuOrSkus == null ? [skuOrSkus] : skuOrSkus;
-  return skus.some(sku => {
-    const identity = compactIdentity(sku);
-    return /^14b/.test(identity) || ["claxivbis", "clanxivbis", "cla14bis", "clan14bis", "xivbis", "14bis"].some(marker => identity.includes(marker));
-  });
+  return partnershipExclusive === true;
 }
 
 /** A QA label is an explicit classification; malformed or missing SKUs must not unhide it. */

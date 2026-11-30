@@ -32,13 +32,16 @@ describe("favorites public catalog gate", () => {
     expect(mocks.addFavorite).toHaveBeenCalledWith(17, 5);
   });
 
-  it.each([["QA label", "[QA-STAGING] Fixture"], ["exclusive product", "Clã XIV Bis"]])(
-    "rejects direct-ID favorite entry for %s", async (_case, name) => {
-      mocks.getProductByIdWithDetails.mockResolvedValue(product(name));
-      await expect(caller().add(5)).rejects.toMatchObject({ code: "NOT_FOUND" });
-      expect(mocks.addFavorite).not.toHaveBeenCalled();
-    },
-  );
+  it("allows the commercial XIV Bis name and keeps QA products unavailable", async () => {
+    mocks.getProductByIdWithDetails.mockResolvedValue(product("Clã XIV Bis"));
+    await expect(caller().add(5)).resolves.toEqual({ success: true });
+    expect(mocks.addFavorite).toHaveBeenCalledWith(17, 5);
+
+    vi.clearAllMocks();
+    mocks.getProductByIdWithDetails.mockResolvedValue(product("[QA-STAGING] Fixture"));
+    await expect(caller().add(5)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mocks.addFavorite).not.toHaveBeenCalled();
+  });
 
   it("does not expose restricted products in favorite list or isFavorite", async () => {
     mocks.getFavorites.mockResolvedValue([{ id: 1, productId: 5 }, { id: 2, productId: 6 }]);

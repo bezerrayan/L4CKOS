@@ -96,7 +96,7 @@ function adapters() {
   };
 }
 
-describe("public exclusive-product checkout policy", () => {
+describe("public product checkout policy", () => {
   it("allows an ordinary product through the direct STOCK checkout path", async () => {
     enableTestCheckout();
     const input = makeInput();
@@ -108,7 +108,7 @@ describe("public exclusive-product checkout policy", () => {
     expect(provider.charge).toHaveBeenCalledOnce();
   });
 
-  it("rechecks exclusive SKUs after quote under transaction locks", async () => {
+  it("allows a collaboration SKU marker added after quote when the selected variant remains valid", async () => {
     enableTestCheckout();
     const input = makeInput();
     const variants: Array<Record<string, unknown>> = [activeVariant()];
@@ -119,43 +119,49 @@ describe("public exclusive-product checkout policy", () => {
       return { options: [{ id: "local", label: "Local", price: 0 }] };
     });
 
-    await expect(checkout(connection as any, input, provider as any)).rejects.toMatchObject({
-      code: "CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION",
-    });
-    expect(connection.beginTransaction).toHaveBeenCalledOnce();
-    expect(connection.rollback).toHaveBeenCalledOnce();
-    expect(writes).toEqual([]);
-    expect(provider.charge).not.toHaveBeenCalled();
+    await expect(checkout(connection as any, input, provider as any)).resolves.toMatchObject({ replayed: false, orderId: 701 });
+    expect(connection.beginTransaction).toHaveBeenCalled();
+    expect(connection.commit).toHaveBeenCalled();
+    expect(connection.rollback).not.toHaveBeenCalled();
+    expect(writes.some(sql => sql.includes("INSERT INTO orders"))).toBe(true);
+    expect(provider.charge).toHaveBeenCalledOnce();
   });
 
   it.each([
-    ["restricted product name", "Clã 14 Bis", [activeVariant()]],
-    ["Roman numeral collaboration name", "Clã XIV Bis", [activeVariant()]],
-    ["accent and punctuation collaboration alias", "CLAN-XIV-BIS", [activeVariant()]],
-    ["QA-STAGING label with an ordinary direct variant", "[QA-STAGING] Synthetic QA", [activeVariant()]],
-    ["QA-STAGING label with a QA-marked direct variant", "[QA-STAGING] Synthetic QA", [activeVariant({ sku: "QA-PRE-M-01" })]],
-    ["selected exclusive SKU", "Camiseta comum", [activeVariant({ sku: "14B-DROP-PT-M" })]],
-    ["Roman numeral exclusive SKU", "Camiseta comum", [activeVariant({ sku: "XIV-BIS-DROP-M" })]],
-    ["accented exclusive SKU", "Camiseta comum", [activeVariant({ sku: "CLÃ-XIV-BIS-GG" })]],
-    ["mixed catalog with ordinary selected SKU", "Camiseta comum", [activeVariant(), { ...activeVariant({ id: 102, sku: "14B-DROP-BR-G", isActive: 1, color: "Branco", size: "G", optionKey: createVariantOptionKey("Branco", "G") }) }]],
-    ["inactive exclusive SKU alongside ordinary selected SKU", "Camiseta comum", [activeVariant(), { ...activeVariant({ id: 102, sku: "14B-DROP-BR-G", isActive: 0, color: "Branco", size: "G", optionKey: createVariantOptionKey("Branco", "G") }) }]],
-  ] as const)("blocks direct checkout for %s before commercial writes or provider calls", async (_scenario, productName, variants) => {
+    ["Clã 14 Bis product name", "Clã 14 Bis", [activeVariant()]],
+    ["XIV Bis product name", "Clã XIV Bis", [activeVariant()]],
+    ["punctuated name marker", "CLAN-XIV-BIS", [activeVariant()]],
+    ["selected 14B SKU", "Camiseta comum", [activeVariant({ sku: "14B-DROP-PT-M" })]],
+    ["Roman numeral SKU marker", "Camiseta comum", [activeVariant({ sku: "XIV-BIS-DROP-M" })]],
+    ["accented SKU marker", "Camiseta comum", [activeVariant({ sku: "CLÃ-XIV-BIS-GG" })]],
+    ["mixed catalog with marker SKU", "Camiseta comum", [activeVariant(), { ...activeVariant({ id: 102, sku: "14B-DROP-BR-G", isActive: 1, color: "Branco", size: "G", optionKey: createVariantOptionKey("Branco", "G") }) }]],
+    ["inactive marker SKU alongside selected variant", "Camiseta comum", [activeVariant(), { ...activeVariant({ id: 102, sku: "14B-DROP-BR-G", isActive: 0, color: "Branco", size: "G", optionKey: createVariantOptionKey("Branco", "G") }) }]],
+  ] as const)("allows direct checkout for commercial marker %s", async (_scenario, productName, variants) => {
     enableTestCheckout();
     const input = makeInput();
     const rows = variants.map(row => ({ ...row, productId: 41 }));
-    const { connection, statements, writes } = makeConnection(input, rows, false, productName);
+    const { connection, writes } = makeConnection(input, rows, false, productName);
     const provider = adapters();
 
-    await expect(checkout(connection as any, input, provider as any)).rejects.toMatchObject({
-      code: "CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION",
-    });
+    await expect(checkout(connection as any, input, provider as any)).resolves.toMatchObject({ replayed: false, orderId: 701 });
+    expect(writes.some(sql => sql.includes("INSERT INTO orders"))).toBe(true);
+    expect(provider.quote).toHaveBeenCalledOnce();
+    expect(provider.charge).toHaveBeenCalledOnce();
+  });
+
+  it("continues to block explicit QA-STAGING products", async () => {
+    enableTestCheckout();
+    const input = makeInput();
+    const { connection, writes } = makeConnection(input, [activeVariant()], false, "[QA-STAGING] Synthetic QA");
+    const provider = adapters();
+
+    await expect(checkout(connection as any, input, provider as any)).rejects.toMatchObject({ code: "CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION" });
     expect(writes).toEqual([]);
     expect(provider.quote).not.toHaveBeenCalled();
     expect(provider.charge).not.toHaveBeenCalled();
-    expect(statements.some(sql => sql.includes("FROM productVariants WHERE productId=?"))).toBe(true);
   });
 
-  it("revalidates current catalog policy before returning an idempotent payment replay", async () => {
+  it("replays a payment when a non-QA variant later carries a former marker SKU", async () => {
     enableTestCheckout();
     const input = makeInput();
     const { connection, statements, writes } = makeConnection(input, [
@@ -164,9 +170,7 @@ describe("public exclusive-product checkout policy", () => {
     ], true);
     const provider = adapters();
 
-    await expect(checkout(connection as any, input, provider as any)).rejects.toMatchObject({
-      code: "CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION",
-    });
+    await expect(checkout(connection as any, input, provider as any)).resolves.toMatchObject({ replayed: true, orderId: 901 });
     expect(statements.some(sql => sql.includes("FROM productVariants WHERE productId=?"))).toBe(true);
     expect(writes).toEqual([]);
     expect(provider.charge).not.toHaveBeenCalled();

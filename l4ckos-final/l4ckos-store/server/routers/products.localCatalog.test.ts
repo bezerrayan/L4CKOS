@@ -26,7 +26,7 @@ describe("local catalog tRPC procedure", () => {
     expect(catalog.getProducts).toHaveBeenCalledOnce();
   });
 
-  it("does not announce name-restricted or SKU-restricted products in inStockOnly", async () => {
+  it("uses sellability for inStockOnly and permits commercial XIV Bis names", async () => {
     catalog.getProducts.mockResolvedValue([
       { id: 2, name: "Clã 14 Bis", category: "Camisetas", price: 8990, stock: 8, salesMode: "STOCK", hasVariants: false, hasSellableVariants: false },
       { id: 3, name: "Camiseta comum", category: "Camisetas", price: 8990, stock: 8, salesMode: "STOCK", hasVariants: false, hasSellableVariants: false },
@@ -35,13 +35,16 @@ describe("local catalog tRPC procedure", () => {
     ]);
     const caller = productsRouter.createCaller({ user: null, req: {} as any, res: {} as any } as any);
 
-    await expect(caller.list({ inStockOnly: true })).resolves.toEqual([
-      expect.objectContaining({ id: 3, hasVariants: false }),
-    ]);
-    await expect(caller.list({})).resolves.toHaveLength(2);
+    const inStock = await caller.list({ inStockOnly: true });
+    expect(inStock.map(product => product.id)).toContain(2);
+    expect(inStock.map(product => product.id)).toContain(3);
+    expect(inStock.map(product => product.id)).not.toContain(4);
+    const all = await caller.list({});
+    expect(all.map(product => product.id)).toContain(2);
+    expect(all.map(product => product.id)).toContain(5);
   });
 
-  it("hides SKU-restricted products from every public list projection", async () => {
+  it("honors an explicitly unavailable catalog projection in every public list", async () => {
     catalog.getProducts.mockResolvedValue([
       { id: 6, name: "Camiseta comum", category: "Camisetas", price: 8990, stock: 12, salesMode: "STOCK", hasVariants: true, hasSellableVariants: false, publicPurchaseAllowed: false },
       { id: 7, name: "Camiseta livre", category: "Camisetas", price: 8990, stock: 4, salesMode: "STOCK", hasVariants: false, hasSellableVariants: true },

@@ -1780,9 +1780,9 @@ export class LegacyCheckoutProductRestrictedError extends Error {
 }
 
 /**
- * Legacy checkout product gate. Applies the shared exclusivity policy to the WHOLE product behind each order line:
- * its restricted name and every persisted SKU (active or inactive), not only the purchased line. Read-only; the
- * authoritative repeat happens under row locks in reserveExternalCheckoutCreation.
+ * Legacy checkout availability gate. Applies the shared public catalog policy to the whole product behind each order
+ * line and its persisted snapshots. Read-only; the authoritative repeat happens under row locks in
+ * reserveExternalCheckoutCreation.
  * Throws (so the caller fails closed) whenever the policy cannot be evaluated.
  */
 export async function isLegacyCheckoutOrderRestricted(orderId: number): Promise<boolean> {
@@ -1836,7 +1836,7 @@ export async function reserveExternalCheckoutCreation(orderId: number, userId: n
       const [product] = await tx.select({ name: products.name }).from(products).where(eq(products.id, item.productId)).for("update");
       if (!product) throw new Error("Product is not available for legacy checkout.");
       const variants = await tx.select().from(productVariants).where(eq(productVariants.productId, item.productId)).orderBy(productVariants.id).for("update");
-      // Repeat the exclusivity policy under the product/variant locks, over every persisted SKU (active or not).
+      // Repeat the shared public availability policy under the product/variant locks before recording the claim.
       const persistedSkus = [item.sku, item.skuSnapshot, ...variants.map(variant => variant.sku)];
       const persistedVariants = persistedSkus.map(sku => ({ sku }));
       if (isPublicProductUnavailable(product.name, persistedVariants) || isPublicProductUnavailable(item.productName, persistedVariants)) {

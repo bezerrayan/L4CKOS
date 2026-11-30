@@ -404,7 +404,7 @@ describe.skipIf(!process.env.STOCK_MYSQL_HOST)("Commercial acceptance matrix A-J
     expect(Number((await one("SELECT COUNT(*) n FROM notificationOutbox WHERE orderId = ?", [created.orderId])).n)).toBe(1);
   });
 
-  it("J. Coming Soon and a closed checkout block purchase and freight before any database or provider work; restricted products stay unbuyable", async () => {
+  it("J. Coming Soon and a closed checkout block purchase; commercial XIV Bis markers remain buyable while QA stays blocked", async () => {
     vi.stubEnv("PUBLIC_SITE_MODE", "coming-soon");
     vi.stubEnv("PUBLIC_CHECKOUT_ENABLED", "false");
     await expect(mk("accept-J-closed-0000001")).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
@@ -417,11 +417,16 @@ describe.skipIf(!process.env.STOCK_MYSQL_HOST)("Commercial acceptance matrix A-J
     await pool.execute("INSERT INTO productVariants (id, productId, name, sku, size, color, price, stock, reservedStock, isActive) VALUES (40, 40, 'X', 'XIV-REST-M', 'M', 'Preto', 12900, 5, 0, 1), (41, 41, 'Q', 'QA-M', 'M', 'Preto', 12900, 5, 0, 1)");
     await canonicalizeSeedVariants(pool);
     const owner = httpClient("owner-81");
-    for (const [productId, variantId, attemptId] of [[40, 40, "accept-J-restricted-001"], [41, 41, "accept-J-qa-product-001"]] as const) {
-      await expect(owner.stockCheckout.create.mutate({ attemptId, items: [{ productId, variantId, quantity: 1 }], delivery: syntheticDelivery })).rejects.toBeTruthy();
-    }
-    expect(providerCalls).toHaveLength(0);
-    expect(await readVariantInventory(40)).toMatchObject({ stock: 5, reservedStock: 0 });
+    const created = await owner.stockCheckout.create.mutate({
+      attemptId: "accept-J-commercial-xivbis-001", items: [{ productId: 40, variantId: 40, quantity: 1 }], delivery: syntheticDelivery,
+    });
+    expect(created).toMatchObject({ replayed: false });
+    await expect(owner.stockCheckout.create.mutate({
+      attemptId: "accept-J-qa-product-001", items: [{ productId: 41, variantId: 41, quantity: 1 }], delivery: syntheticDelivery,
+    })).rejects.toBeTruthy();
+    expect(providerCalls).toHaveLength(1);
+    expect(await readVariantInventory(40)).toMatchObject({ stock: 5, reservedStock: 1 });
+    expect(await readVariantInventory(41)).toMatchObject({ stock: 5, reservedStock: 0 });
   });
 
   afterAll(async () => {

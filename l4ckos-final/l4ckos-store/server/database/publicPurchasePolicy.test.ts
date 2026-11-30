@@ -2,33 +2,24 @@ import { describe, expect, it } from "vitest";
 import { isPublicProductUnavailable, isRestrictedPublicPurchase, isStagingQaCatalogProduct } from "./publicPurchasePolicy";
 
 describe("public purchase restriction policy", () => {
-  it("blocks the Clã 14 Bis collaboration by product name", () => {
-    expect(isRestrictedPublicPurchase("Clã 14 Bis — edição especial")).toBe(true);
-    expect(isRestrictedPublicPurchase("CAMISETA CLAN-14-BIS")).toBe(true);
-    for (const name of ["Clã XIV Bis", "CLAN XIV-BIS", "clãxivbis", "Camiseta 14 Bis", "XIV BIS edição limitada"]) {
-      expect(isRestrictedPublicPurchase(name)).toBe(true);
+  it("does not restrict commercial products by XIV Bis name markers", () => {
+    for (const name of ["Clã 14 Bis — edição comercial", "CAMISETA CLAN-14-BIS", "Clã XIV Bis", "XIV BIS edição"]) {
+      expect(isRestrictedPublicPurchase(name)).toBe(false);
+      expect(isPublicProductUnavailable(name, [{ sku: "COMMERCIAL-BLACK-M" }])).toBe(false);
     }
   });
 
-  it("blocks a generic product when any persisted SKU starts with 14B", () => {
-    expect(isRestrictedPublicPurchase("Camiseta comum", ["14B-CAM-PT-M"])).toBe(true);
-    expect(isRestrictedPublicPurchase("Edição especial", "14B-PT-M")).toBe(true);
-  });
-
-  it("blocks all combinations when a mixed SKU set contains a 14B SKU", () => {
-    expect(isRestrictedPublicPurchase("Camiseta comum", ["CAM-PT-M", "14B-CAM-BR-G"])).toBe(true);
-    for (const sku of ["CLA-XIV-BIS-P", "CLAN14BIS-GG", "XIV BIS M", "clãxivbis-g"]) {
-      expect(isRestrictedPublicPurchase("Camiseta comum", sku)).toBe(true);
+  it("does not restrict commercial products by SKU markers", () => {
+    for (const sku of ["14B-CAM-PT-M", "CLA-XIV-BIS-P", "CLAN14BIS-GG", "XIV BIS M"]) {
+      expect(isRestrictedPublicPurchase("Camiseta comercial", sku)).toBe(false);
+      expect(isPublicProductUnavailable("Camiseta comercial", [{ sku }])).toBe(false);
     }
   });
 
-  it("blocks an explicit partnership-exclusivity attribute for future schema-backed callers", () => {
+  it("continues to block explicit partnership exclusivity", () => {
     expect(isRestrictedPublicPurchase("Unknown Territory", ["UT-WHITE-M"], true)).toBe(true);
-  });
-
-  it("leaves ordinary products unrestricted", () => {
-    expect(isRestrictedPublicPurchase("Camiseta comum", ["CAM-PT-M", "CAM-BR-G"])).toBe(false);
-    expect(isRestrictedPublicPurchase("Camiseta Horizonte", "HORIZONTE-PT-M")).toBe(false);
+    expect(isRestrictedPublicPurchase("Clã XIV Bis", ["14B-CLAN-M"], true)).toBe(true);
+    expect(isRestrictedPublicPurchase("Unknown Territory", ["UT-WHITE-M"], false)).toBe(false);
   });
 
   it("treats the QA label as authoritative even when variant data is missing or malformed", () => {

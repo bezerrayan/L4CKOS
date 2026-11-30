@@ -37,10 +37,10 @@ describe("checkout variant resolution", () => {
     codeOf(() => resolveCheckoutVariant(item, 2, "Shirt", [{ ...activeVariant, isActive: 0 }]), "CHECKOUT_VARIANT_INACTIVE");
   });
 
-  it("rejects missing identity data and restricted products", () => {
+  it("rejects missing identity data and permits commercial XIV Bis name markers", () => {
     codeOf(() => resolveCheckoutVariant(item, 2, "Shirt", [{ ...activeVariant, optionKey: "wrong" }]), "CHECKOUT_VARIANT_IDENTITY_INVALID");
     codeOf(() => resolveCheckoutVariant({ ...item, variantId: 999 }, 2, "Shirt", [activeVariant]), "CHECKOUT_VARIANT_NOT_FOUND");
-    codeOf(() => resolveCheckoutVariant({ productId: 2, quantity: 1 }, 2, "Camiseta Clã 14 Bis", []), "CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION");
+    expect(resolveCheckoutVariant(item, 2, "Camiseta Clã 14 Bis", [activeVariant])).toBe(activeVariant);
   });
 
   it("rejects a QA-STAGING product with a valid variant ID resolved directly", () => {
