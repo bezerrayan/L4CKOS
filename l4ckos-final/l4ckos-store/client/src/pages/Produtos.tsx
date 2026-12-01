@@ -49,6 +49,8 @@ export default function Produtos() {
         imageBanner: resolveProductImageUrl((item as any).imageBannerUrl || item.imageUrl),
         category: item.category,
         stock: Number(item.stock ?? 0),
+        hasVariants: item.hasVariants,
+        hasSellableVariants: item.hasSellableVariants,
       })),
     [productsQuery.data],
   );

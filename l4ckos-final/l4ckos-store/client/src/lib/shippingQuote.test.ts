@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildShippingQuoteRequest, interpretShippingQuote, SHIPPING_NO_OPTIONS_MESSAGE } from "./shippingQuote";
+import { buildShippingQuoteRequest, formatCep, interpretShippingQuote, isCompleteCep, SHIPPING_NO_OPTIONS_MESSAGE } from "./shippingQuote";
 
 const local = { id: "local-plano-piloto", label: "Entrega local - Plano Piloto", description: "d", price: 0, minDays: 1, maxDays: 2 };
 const sedex = { id: "melhor-envio-1", label: "SEDEX", description: "Correios", price: 31.9, minDays: 2, maxDays: 4 };
@@ -13,10 +13,20 @@ describe("buildShippingQuoteRequest", () => {
   });
 });
 
+describe("CEP presentation", () => {
+  it("uses the same eight digit rule and display mask", () => {
+    expect(formatCep("70040-0109")).toBe("70040-010");
+    expect(isCompleteCep("70.040-010")).toBe(true);
+    expect(isCompleteCep("70040-01")).toBe(false);
+  });
+});
+
 describe("interpretShippingQuote", () => {
-  it("returns only backend options, preserving their prices", () => {
+  it("returns only backend options ordered by price, preserving every option", () => {
     const outcome = interpretShippingQuote({ options: [local, sedex], source: "mixed" });
     expect(outcome).toEqual({ kind: "options", options: [local, sedex], notice: "" });
+    const reversed = interpretShippingQuote({ options: [sedex, local] });
+    expect(reversed).toMatchObject({ kind: "options", options: [local, sedex] });
   });
 
   it("never fabricates an option when the backend returns none", () => {

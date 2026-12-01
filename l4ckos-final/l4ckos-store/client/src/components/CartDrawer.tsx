@@ -157,7 +157,7 @@ export default function CartDrawer() {
 
             <footer className="l4-cart-drawer-footer">
               <div className="l4-cart-drawer-subtotal"><span>Subtotal</span><strong>{formatPrice(cart.total)}</strong></div>
-              <p>Frete e prazo de transporte consultados no checkout. Fabricação e preparação não estão incluídas nesse prazo.</p>
+              <p>Informe o CEP no checkout para consultar frete e prazo de transporte. A contagem do transporte começa após a postagem e não inclui fabricação nem preparação.</p>
               <button type="button" className="l4-cart-drawer-checkout" onClick={() => goTo("/checkout")}
                 disabled={hasUnavailableItems || dropQuotaBlocked || !isCatalogReady}
               >{!hasUnavailableItems && dropQuotaBlocked ? "Revise o limite do drop" : "Finalizar compra"}</button>

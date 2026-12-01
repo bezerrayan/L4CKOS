@@ -4,6 +4,7 @@ import { FormEvent, useMemo, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useTrackOrder } from "../hooks/useOrders";
 import { useUser } from "../contexts/UserContext";
+import { formatCep } from "../lib/shippingQuote";
 
 type OrderStatus = "pending" | "processing" | "paid" | "shipped" | "delivered" | "cancelled";
 
@@ -20,19 +21,19 @@ type TrackedOrderItem = PurchasedPreorder & {
 
 const statusLabel: Record<OrderStatus, string> = {
   pending: "Aguardando pagamento",
-  processing: "Pedido em separacao",
+  processing: "Pedido em separação",
   paid: "Pagamento confirmado",
   shipped: "Pedido em transporte",
-  delivered: "Entrega concluida",
+  delivered: "Entrega concluída",
   cancelled: "Pedido cancelado",
 };
 
 const statusDescription: Record<OrderStatus, string> = {
-  pending: "Estamos aguardando a confirmacao do pagamento para liberar a separacao.",
-  processing: "Pagamento recebido. Seu pedido esta em preparacao pela equipe.",
-  paid: "Pagamento compensado com sucesso. O pedido segue para separacao.",
-  shipped: "Seu pedido foi despachado e esta a caminho do endereco informado.",
-  delivered: "Entrega concluida. Esperamos que tudo tenha chegado corretamente.",
+  pending: "Estamos aguardando a confirmação do pagamento para liberar a separação.",
+  processing: "Pagamento recebido. Seu pedido está em preparação pela equipe.",
+  paid: "Pagamento compensado com sucesso. O pedido segue para separação.",
+  shipped: "Seu pedido foi despachado e está a caminho do endereço informado.",
+  delivered: "Entrega concluída. Esperamos que tudo tenha chegado corretamente.",
   cancelled: "Este pedido foi cancelado. Se precisar, fale com o suporte.",
 };
 
@@ -92,7 +93,7 @@ function formatShippingAddress(address?: {
     address.recipient || "",
     [address.street, address.number].filter(Boolean).join(", "),
     [address.complement, address.neighborhood].filter(Boolean).join(" • "),
-    [[address.city, address.state].filter(Boolean).join(" - "), address.zipCode ? `CEP ${address.zipCode}` : ""].filter(Boolean).join(" • "),
+    [[address.city, address.state].filter(Boolean).join(" - "), address.zipCode ? `CEP ${formatCep(address.zipCode)}` : ""].filter(Boolean).join(" • "),
   ].filter(Boolean);
 }
 
@@ -221,11 +222,11 @@ export default function AcompanharPedido() {
           <p style={styles.eyebrow}>Pos-venda</p>
           <h1 style={styles.title}>Acompanhar pedido</h1>
           <p style={styles.muted}>
-            Consulte status, itens, rastreio e ultima atualizacao do pedido vinculado a sua conta.
+            Consulte status, itens, rastreio e última atualização do pedido vinculado à sua conta.
           </p>
         </div>
         <div style={styles.heroHint}>
-          Os pedidos em aberto atualizam automaticamente enquanto o pagamento ou a separacao estiverem em andamento.
+          Os pedidos em aberto atualizam automaticamente enquanto o pagamento ou a separação estiverem em andamento.
         </div>
       </div>
 
@@ -294,7 +295,7 @@ export default function AcompanharPedido() {
               <p style={styles.metaStrong}>{formatDate(orderData.createdAt)}</p>
             </div>
             <div className="l4-tracking-summary-item" style={styles.summaryCard}>
-              <p style={styles.metaLabel}>Ultima atualizacao</p>
+              <p style={styles.metaLabel}>Última atualização</p>
               <p style={styles.metaStrong}>{formatDate(orderData.updatedAt)}</p>
             </div>
             <div className="l4-tracking-summary-item" style={styles.summaryCard}>

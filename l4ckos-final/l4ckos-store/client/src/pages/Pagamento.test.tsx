@@ -101,7 +101,10 @@ describe("Pagamento — shipping", () => {
     expect(await screen.findByText(/Não foi possível consultar o frete agora/, {}, { timeout: 3000 })).toBeTruthy();
     expect(screen.queryByText(/Entrega local/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Plano Piloto/ })).toBeNull();
-    expect(finalize().disabled).toBe(true);
+    expect(finalize().disabled).toBe(false);
+    await user.click(finalize());
+    expect(await screen.findByText("Calcule e selecione uma modalidade de frete.")).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("shows an error and no option when the backend returns an empty list (CEP outside the approved range)", async () => {
@@ -109,12 +112,39 @@ describe("Pagamento — shipping", () => {
     const user = mountPagamento();
     await user.type(screen.getByLabelText(/^CEP/), "01001000");
     expect(await screen.findByText(/Ainda não entregamos neste CEP/, {}, { timeout: 3000 })).toBeTruthy();
-    expect(finalize().disabled).toBe(true);
+    expect(finalize().disabled).toBe(false);
+    await user.click(finalize());
+    expect(await screen.findByText("Calcule e selecione uma modalidade de frete.")).toBeTruthy();
   });
 
-  it("shows freight as 'Calcular' until a real option is selected", () => {
+  it("shows freight and total as 'A calcular' until a real option is selected", () => {
     mountPagamento();
-    expect(screen.getAllByText("Calcular").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("A calcular").length).toBeGreaterThan(0);
+  });
+
+  it("shows field-specific errors and sends no quote or purchase request when checkout data is incomplete", async () => {
+    const user = mountPagamento();
+    await user.clear(screen.getByLabelText(/nome completo/i));
+    await user.clear(screen.getByLabelText(/^E-mail/i));
+    await user.click(finalize());
+    expect(await screen.findByText("Informe seu nome e sobrenome.")).toBeTruthy();
+    expect(screen.getByText("Informe um e-mail válido.")).toBeTruthy();
+    expect(screen.getByText("Informe um CPF ou CNPJ válido.")).toBeTruthy();
+    expect(screen.getByText("Informe um CEP válido com 8 dígitos.")).toBeTruthy();
+    expect(screen.getByText("Informe a rua.")).toBeTruthy();
+    expect(screen.getByText("Calcule e selecione uma modalidade de frete.")).toBeTruthy();
+    expect((screen.getByLabelText(/nome completo/i) as HTMLInputElement).getAttribute("aria-invalid")).toBe("true");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/nome completo/i)));
+    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("masks CPF/CNPJ in the field and submits numeric digits", async () => {
+    const user = mountPagamento();
+    const field = screen.getByLabelText(/CPF ou CNPJ/i) as HTMLInputElement;
+    await user.clear(field);
+    await user.type(field, "52998224725");
+    expect(field.value).toBe("529.982.247-25");
   });
 });
 

@@ -1,4 +1,4 @@
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Footer from "./components/Footer";
 import Header from "./components/Header";
@@ -103,6 +103,28 @@ function AppRoutes() {
   const comingSoonAllowedRoutes = new Set(["/em-breve", "/login", "/entrar", "/cadastro", "/esqueci-senha", "/redefinir-senha", "/gestao", "/admin"]);
   const isAllowedDuringComingSoon = comingSoonAllowedRoutes.has(location.pathname)
     || (import.meta.env.DEV && location.pathname === "/__admin-backup-visual-preview");
+  const isComingSoonSurface = comingSoonEnabled && (
+    location.pathname.replace(/\/+$/, "") === "/em-breve"
+    || (!isAllowedDuringComingSoon && (isLoading || !isAdmin))
+  );
+
+  useEffect(() => {
+    if (isComingSoonSurface || location.pathname.startsWith("/produto/")) return;
+    const titles: Record<string, string> = {
+      "/": "L4CKOS — Loja oficial",
+      "/produtos": "Produtos — L4CKOS",
+      "/carrinho": "Sacola — L4CKOS",
+      "/checkout": "Finalizar pedido — L4CKOS",
+      "/acompanhar-pedido": "Acompanhar pedido — L4CKOS",
+      "/meus-pedidos": "Meus pedidos — L4CKOS",
+      "/sobre": "Sobre a L4CKOS",
+      "/contato": "Contato — L4CKOS",
+      "/trocas-e-devolucoes": "Trocas e devoluções — L4CKOS",
+    };
+    const title = titles[location.pathname]
+      ?? (location.pathname.startsWith("/categorias/") ? "Produtos — L4CKOS" : undefined);
+    if (title) document.title = title;
+  }, [isComingSoonSurface, location.pathname]);
 
   // In coming-soon mode the teaser owns the whole viewport, as on "/": the store Header, Footer and cookie banner
   // must not be layered over its own header and calls to action.

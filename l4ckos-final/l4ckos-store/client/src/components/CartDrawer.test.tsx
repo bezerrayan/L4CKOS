@@ -95,6 +95,7 @@ describe("CartDrawer", () => {
 
   it("enables checkout for a valid cart", async () => {
     await setup();
+    expect(screen.getByText(/Informe o CEP no checkout para consultar frete e prazo de transporte/)).toBeTruthy();
     await waitFor(() => expect((screen.getByRole("button", { name: "Finalizar compra" }) as HTMLButtonElement).disabled).toBe(false));
   });
 });

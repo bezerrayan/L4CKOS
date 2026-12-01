@@ -25,11 +25,11 @@ const catalog = (): Sellable[] => [
   { variantId: 14, color: "Branco", size: "G", price: 9990, availableUnits: 5, available: true },
 ];
 
-function serve(variants: Sellable[]) {
+function serve(variants: Sellable[], description = "d", fullDescription = "") {
   setTrpc("products.getById.useQuery", () => ({
     isLoading: false,
     data: {
-      id: 1, name: "Camiseta Built for Adventure", description: "d", price: 9990, stock: 8, category: "camisetas",
+      id: 1, name: "Camiseta Built for Adventure", description, fullDescription, price: 9990, stock: 8, category: "camisetas",
       imageUrl: "", images: [], optionColors: "[]", optionSizes: "[]", sizeType: "alpha", salesMode: "STOCK", productionBatch: null,
     },
   }));
@@ -84,7 +84,7 @@ describe("ProductDetail — variants (V6 UI over the server's sellable catalog)"
     await user.click(color(/Selecionar cor Preto/));
     await user.click(size("M"));
     await user.click(color(/Selecionar cor Branco/));
-    expect(screen.getByText("Nenhum tamanho")).toBeTruthy();
+    expect(screen.queryByText("Nenhum tamanho")).toBeNull();
     // Without a valid size the purchase cannot proceed: the button asks for the selection and adds nothing.
     await user.click(screen.getByRole("button", { name: "Adicionar à sacola" }));
     expect(cartInStorage()).toEqual([]);
@@ -152,7 +152,7 @@ describe("ProductDetail — add to cart", () => {
   it("blocks purchase entirely when the server says public purchase is not allowed", () => {
     serve(catalog());
     setTrpc("products.sellableVariants.useQuery", () => ({ isLoading: false, data: { productId: 1, hasVariants: true, publicPurchaseAllowed: false, variants: [] } }));
-    render(
+    const { container } = render(
       <MemoryRouter initialEntries={["/produto/1"]}>
         <ToastProvider><CartProvider><Routes><Route path="/produto/:id" element={<ProductDetail />} /></Routes></CartProvider></ToastProvider>
       </MemoryRouter>,
@@ -182,5 +182,25 @@ describe("ProductDetail — API error handling", () => {
     renderWithError({ data: { code: "SERVICE_UNAVAILABLE" } });
     expect(screen.getByRole("heading", { name: "Não conseguimos carregar esta peça" })).toBeTruthy();
     expect(screen.getByText(/Verifique sua conexão/)).toBeTruthy();
+  });
+});
+
+describe("ProductDetail — safe description formatting", () => {
+  it("preserves line breaks as text in the summary and full description", () => {
+    const description = "Primeira linha\nSegunda linha <script>sem executar</script>";
+    const fullDescription = "Detalhe um\nDetalhe dois";
+    serve(catalog(), description, fullDescription);
+    const { container } = render(
+      <MemoryRouter initialEntries={["/produto/1"]}>
+        <ToastProvider><CartProvider><Routes><Route path="/produto/:id" element={<ProductDetail />} /></Routes></CartProvider></ToastProvider>
+      </MemoryRouter>,
+    );
+    const summary = container.querySelector(".l4-product-price + p") as HTMLElement;
+    const full = container.querySelector(".l4-detail-disclosures details p") as HTMLElement;
+    expect((summary as HTMLElement).style.whiteSpace).toBe("pre-line");
+    expect((full as HTMLElement).style.whiteSpace).toBe("pre-line");
+    expect(summary.querySelector("script")).toBeNull();
+    expect(summary.textContent).toBe(description);
+    expect(full.textContent).toBe(fullDescription);
   });
 });

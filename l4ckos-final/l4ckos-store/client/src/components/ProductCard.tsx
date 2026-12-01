@@ -55,7 +55,7 @@ export default function ProductCard({ product, showFavorite = true, imageLoading
         <div className="l4-catalog-card-content">
           <p className="l4-catalog-card-category">{getCategoryLabel(product.category) || "L4CKOS ORIGINAL"}</p>
           <h3>{product.name}</h3>
-          <div className="l4-catalog-card-bottom"><strong><span className="l4-sr-only">R$ </span>{formattedPrice}</strong><span aria-hidden="true">↗</span></div>
+          <div className="l4-catalog-card-bottom"><strong>{formattedPrice}</strong><span aria-hidden="true">↗</span></div>
           <p className="l4-catalog-card-hint">{available ? "Ver tamanhos e detalhes" : "Indisponível no momento"}</p>
         </div>
       </Link>

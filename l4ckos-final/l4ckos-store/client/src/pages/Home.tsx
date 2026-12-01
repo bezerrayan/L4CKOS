@@ -60,6 +60,8 @@ export default function Home() {
         productionBatch: item.productionBatch,
         price: productPriceFromCents(Number(item.price ?? 0)),
         stock: Number(item.stock ?? 0),
+        hasVariants: item.hasVariants,
+        hasSellableVariants: item.hasSellableVariants,
         image: resolveProductImageUrl(item.imageUrl) || camisaFallback,
         imageThumbnail: resolveProductImageUrl(item.imageThumbnailUrl || item.imageUrl) || camisaFallback,
         category: item.category ?? undefined,

@@ -1,5 +1,5 @@
 import { ENABLED_CHECKOUT_METHODS, DEFAULT_CHECKOUT_METHOD, isCheckoutMethodEnabled, CHECKOUT_METHOD_DISABLED_MESSAGE } from "../../../shared/checkoutMethods";
-import { normalizeBuyerDocument } from "../../../shared/buyerDocument";
+import { isValidBuyerDocumentInput, normalizeBuyerDocumentInput, formatBuyerDocumentInput } from "../lib/buyerDocumentInput";
 import { PreorderInfo, CheckoutPreorderNotice } from "../components/PreorderInfo"; /**
  * Pagina do checkout - envio e pagamento
  *
@@ -29,7 +29,7 @@ import { StockCardContinue } from "../components/StockCardContinue";
 import { cardCheckoutEnabled } from "../config/cardCheckout";
 import { isTrustedHostedInvoiceUrl } from "../stock/hostedInvoice";
 import { authPageUrl } from "../utils/safeNext";
-import { buildShippingQuoteRequest, interpretShippingQuote, sanitizeCep, SHIPPING_UNAVAILABLE_MESSAGE, type ShippingOption, type ShippingQuoteResponse } from "../lib/shippingQuote";
+import { buildShippingQuoteRequest, formatCep, interpretShippingQuote, isCompleteCep, sanitizeCep, SHIPPING_UNAVAILABLE_MESSAGE, type ShippingOption, type ShippingQuoteResponse } from "../lib/shippingQuote";
 import { Barcode, ChevronDown, CreditCard, LockKeyhole, Minus, Plus, QrCode, Trash2 } from "lucide-react";
 import logoMainDark from "../images/l4ckos-main-dark-transparent.png";
 import "./Pagamento.css";
@@ -64,15 +64,18 @@ type SavedCheckoutAddress = {
 
 const checkoutHighlights = [
   "Revise frete, prazo e dados antes de gerar a cobrança.",
-  "Itens em estoque seguem para preparação após o pagamento; pré-vendas seguem o calendário do lote.",
+  "Após a confirmação do pagamento, itens em estoque entram em preparação; pré-vendas seguem o calendário do lote.",
   "Se precisar ajustar algo, o suporte atende pelos canais oficiais da loja.",
 ];
 
-function formatCep(value: string) {
-  const digits = sanitizeCep(value);
-  if (digits.length <= 5) return digits;
-  return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+function trustedFullName(value?: string | null): string {
+  const name = value?.trim().replace(/\s+/g, " ") ?? "";
+  if (!name || /^(usuário|usuario|user|cliente|customer|admin|visitante)$/i.test(name)) return "";
+  return name.split(" ").length >= 2 ? name : "";
 }
+
+type CheckoutField = "name" | "email" | "document" | "cep" | "street" | "number" | "neighborhood" | "city" | "state" | "shipping";
+type CheckoutFieldErrors = Partial<Record<CheckoutField, string>>;
 
 function getOrderStatusLabel(status?: string | null) {
   switch (status) {
@@ -169,6 +172,9 @@ function PagamentoContent() {
   const [addressComplement, setAddressComplement] = useState("");
   const [selectedSavedAddressId, setSelectedSavedAddressId] = useState("");
   const [addressLoading, setAddressLoading] = useState(false);
+  const [checkoutFieldErrors, setCheckoutFieldErrors] = useState<CheckoutFieldErrors>({});
+  const checkoutFieldRefs = useRef<Partial<Record<CheckoutField, HTMLElement | null>>>({});
+  const checkoutValidationAttemptedRef = useRef(false);
   const [shippingLoading, setShippingLoading] = useState(false);
   const [cep, setCep] = useState("");
   const shippingRequestRef = useRef(0);
@@ -309,10 +315,10 @@ function PagamentoContent() {
   const orderTotal = Math.max(0, Number((orderBaseTotal - couponDiscount).toFixed(2)));
   const hasCompleteCheckoutData = Boolean(
     isAuthenticated &&
-    customerName.trim() &&
-    customerEmail.trim() &&
-    normalizeBuyerDocument(cpfCnpj) &&
-    sanitizeCep(cep).length === 8 &&
+    trustedFullName(customerName) &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(customerEmail.trim()) &&
+    isValidBuyerDocumentInput(cpfCnpj) &&
+    isCompleteCep(cep) &&
     addressStreet.trim() &&
     addressNumber.trim() &&
     addressNeighborhood.trim() &&
@@ -321,9 +327,40 @@ function PagamentoContent() {
     selectedShipping && !shippingLoading,
   );
 
+  const clearCheckoutFieldError = (field: CheckoutField) => {
+    setCheckoutFieldErrors(current => current[field] ? { ...current, [field]: undefined } : current);
+  };
+
+  const validateCheckoutFields = () => {
+    const errors: CheckoutFieldErrors = {};
+    if (!trustedFullName(customerName)) errors.name = "Informe seu nome e sobrenome.";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(customerEmail.trim())) errors.email = "Informe um e-mail válido.";
+    if (!isValidBuyerDocumentInput(cpfCnpj)) errors.document = "Informe um CPF ou CNPJ válido.";
+    if (!isCompleteCep(cep)) errors.cep = "Informe um CEP válido com 8 dígitos.";
+    if (!addressStreet.trim()) errors.street = "Informe a rua.";
+    if (!addressNumber.trim()) errors.number = "Informe o número.";
+    if (!addressNeighborhood.trim()) errors.neighborhood = "Informe o bairro.";
+    if (!addressCity.trim()) errors.city = "Informe a cidade.";
+    if (!/^[A-Za-z]{2}$/.test(addressState.trim())) errors.state = "Informe a UF com duas letras.";
+    if (!selectedShipping || shippingLoading) errors.shipping = "Calcule e selecione uma modalidade de frete.";
+
+    setCheckoutFieldErrors(errors);
+    checkoutValidationAttemptedRef.current = true;
+    const firstInvalidField = (Object.keys(errors) as CheckoutField[])[0];
+    if (firstInvalidField) {
+      requestAnimationFrame(() => {
+        const element = checkoutFieldRefs.current[firstInvalidField];
+        element?.focus();
+        element?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      });
+      return false;
+    }
+    return true;
+  };
+
   useEffect(() => {
     if (!user) return;
-    setCustomerName(user.name || "");
+    setCustomerName(trustedFullName(user.name));
     setCustomerEmail(user.email || "");
   }, [user]);
 
@@ -335,13 +372,24 @@ function PagamentoContent() {
 
   const applySavedAddress = (address: SavedCheckoutAddress) => {
     setSelectedSavedAddressId(address.id);
+    const recipient = trustedFullName(address.recipient);
+    if (recipient) {
+      setCustomerName(recipient);
+      clearCheckoutFieldError("name");
+    }
     setCep(sanitizeCep(address.zipCode));
+    clearCheckoutFieldError("cep");
     setAddressStreet(address.street);
+    clearCheckoutFieldError("street");
     setAddressNumber(address.number);
+    clearCheckoutFieldError("number");
     setAddressComplement(address.complement ?? "");
     setAddressNeighborhood(address.neighborhood);
+    clearCheckoutFieldError("neighborhood");
     setAddressCity(address.city);
+    clearCheckoutFieldError("city");
     setAddressState(address.state);
+    clearCheckoutFieldError("state");
   };
 
   useEffect(() => {
@@ -385,7 +433,7 @@ function PagamentoContent() {
 
   useEffect(() => {
     const normalizedCep = sanitizeCep(cep);
-    if (normalizedCep.length !== 8 || shippingOptions.length === 0) return;
+    if (!isCompleteCep(normalizedCep) || shippingOptions.length === 0) return;
     void handleCalculateShipping();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cart.total, cart.itemCount]);
@@ -433,7 +481,7 @@ function PagamentoContent() {
     setShippingError("");
     const normalizedCep = sanitizeCep(cepValue);
 
-    if (normalizedCep.length !== 8) {
+      if (!isCompleteCep(normalizedCep)) {
       setShippingOptions([]);
       setSelectedShippingId(null);
       setShippingError("Informe um CEP válido com 8 dígitos.");
@@ -465,7 +513,7 @@ function PagamentoContent() {
         return;
       }
       setShippingOptions(outcome.options);
-      setSelectedShippingId(currentId => outcome.options.some(option => option.id === currentId) ? currentId : outcome.options[0]?.id ?? null);
+      setSelectedShippingId(currentId => outcome.options.some(option => option.id === currentId) ? currentId : null);
       setShippingError(outcome.notice);
       trackStoreEvent("shipping_quoted", { item_count: cart.itemCount, options_count: outcome.options.length });
     } catch {
@@ -483,7 +531,7 @@ function PagamentoContent() {
   const handleLookupCep = async () => {
     setShippingError("");
     const normalizedCep = sanitizeCep(cep);
-    if (normalizedCep.length !== 8) {
+    if (!isCompleteCep(normalizedCep)) {
       setShippingError("Informe um CEP válido com 8 dígitos.");
       return;
     }
@@ -512,10 +560,10 @@ function PagamentoContent() {
         return;
       }
 
-      setAddressStreet(current => data.logradouro || current);
-      setAddressNeighborhood(current => data.bairro || current);
-      setAddressCity(current => data.localidade || current);
-      setAddressState(current => data.uf || current);
+      if (data.logradouro) { setAddressStreet(current => data.logradouro || current); clearCheckoutFieldError("street"); }
+      if (data.bairro) { setAddressNeighborhood(current => data.bairro || current); clearCheckoutFieldError("neighborhood"); }
+      if (data.localidade) { setAddressCity(current => data.localidade || current); clearCheckoutFieldError("city"); }
+      if (data.uf) { setAddressState(current => data.uf || current); clearCheckoutFieldError("state"); }
       await handleCalculateShipping(normalizedCep);
     } catch (error) {
       const parsed = getApiErrorDisplay(error, "Não foi possível consultar o CEP.");
@@ -529,7 +577,7 @@ function PagamentoContent() {
 
   useEffect(() => {
     const normalizedCep = sanitizeCep(cep);
-    if (normalizedCep.length !== 8) {
+    if (!isCompleteCep(normalizedCep)) {
       lastCepLookupRef.current = null;
       return;
     }
@@ -639,28 +687,18 @@ function PagamentoContent() {
         : "Já existe uma tentativa em andamento ou concluída para este carrinho.");
       return;
     }
+    // Validate locally before cart revalidation, quote signing or any order/charge request.
+    if (!validateCheckoutFields()) return;
+    if (!selectedShipping || shippingLoading) {
+      setPaymentError("Calcule e selecione uma modalidade de frete.");
+      return;
+    }
+    if (!isAuthenticated) {
+      setPaymentError("Entre ou crie uma conta para finalizar a compra.");
+      return;
+    }
     if (!(await revalidateCart())) {
       setPaymentError("A disponibilidade mudou ou não pôde ser atualizada. Revise a sacola antes de finalizar.");
-      return;
-    }
-
-    if (!isAuthenticated) {
-      setPaymentError("Faça login para finalizar a compra.");
-      return;
-    }
-
-    if (!customerName.trim() || !customerEmail.trim() || !normalizeBuyerDocument(cpfCnpj)) {
-      setPaymentError("Preencha nome, e-mail e um CPF/CNPJ válido no checkout. Não compartilhe o documento no chat ou suporte.");
-      return;
-    }
-
-    if (!sanitizeCep(cep) || !addressStreet.trim() || !addressNumber.trim() || !addressNeighborhood.trim() || !addressCity.trim() || !addressState.trim()) {
-      setPaymentError("Preencha o CEP e o endereço para continuar.");
-      return;
-    }
-
-    if (!selectedShipping || shippingLoading) {
-      setPaymentError("Calcule e selecione o frete antes de finalizar a compra.");
       return;
     }
 
@@ -754,7 +792,7 @@ function PagamentoContent() {
         customer: {
           name: customerName.trim(),
           email: customerEmail.trim(),
-          cpfCnpj: cpfCnpj.trim(),
+          cpfCnpj: normalizeBuyerDocumentInput(cpfCnpj)!,
         },
         couponCode: appliedCouponCode || undefined,
       };
@@ -794,7 +832,7 @@ function PagamentoContent() {
         <main className="l4-checkout-confirmation">
           <section className="l4-checkout-charge is-success" role="status" aria-live="polite" data-stock-status="paid">
             <h1>Pagamento aprovado</h1>
-            <p>O pagamento foi validado. O pedido seguirá a preparação ou o calendário de produção informado na compra.</p>
+          <p>O pagamento foi validado. Itens em estoque seguem para preparação; itens em pré-venda seguem o calendário de produção registrado na compra.</p>
             {stockConfirmation.orderId ? <p>Pedido #{stockConfirmation.orderId}</p> : null}
             {stockConfirmation.amountCents > 0 ? <p>Total: {formatPrice(stockConfirmation.amountCents / 100)}</p> : null}
             <Link to="/meus-pedidos">Ver meus pedidos</Link>
@@ -846,7 +884,7 @@ function PagamentoContent() {
               aria-controls="checkout-order-summary"
             >
               <span><strong>Resumo do pedido</strong><small>{cart.itemCount} {cart.itemCount === 1 ? "item" : "itens"}</small></span>
-              <strong>{formatPrice(orderTotal)}</strong>
+              <strong>{selectedShipping ? formatPrice(orderTotal) : "A calcular"}</strong>
               <ChevronDown size={18} className={summaryExpanded ? "is-open" : ""} aria-hidden="true" />
             </button>
             {summaryExpanded ? (
@@ -872,9 +910,9 @@ function PagamentoContent() {
                 </div>
                 <dl className="l4-checkout-totals">
                   <div><dt>Subtotal</dt><dd>{formatPrice(cart.total)}</dd></div>
-                  <div><dt>Frete</dt><dd>{selectedShipping ? formatPrice(selectedShipping.price) : "Calcular"}</dd></div>
+                  <div><dt>Frete</dt><dd>{selectedShipping ? formatPrice(selectedShipping.price) : "A calcular"}</dd></div>
                   {couponDiscount > 0 ? <div><dt>Desconto</dt><dd>-{formatPrice(couponDiscount)}</dd></div> : null}
-                  <div className="l4-checkout-grand-total"><dt>Total</dt><dd>{formatPrice(orderTotal)}</dd></div>
+                  <div className="l4-checkout-grand-total"><dt>Total</dt><dd>{selectedShipping ? formatPrice(orderTotal) : "A calcular"}</dd></div>
                 </dl>
                 <Link to="/carrinho" className="l4-checkout-edit-cart">Editar sacola</Link>
               </div>
@@ -895,13 +933,13 @@ function PagamentoContent() {
             <section className="l4-checkout-section" aria-labelledby="checkout-contact-title">
               <div className="l4-checkout-section-heading"><span>01</span><div><h2 id="checkout-contact-title">Contato</h2><p>Informe seus dados para continuarmos.</p></div></div>
               <div className="l4-checkout-fields">
-                <label className="l4-checkout-contact-name">Nome completo<input value={customerName} onChange={event => setCustomerName(event.target.value)} autoComplete="name" /></label>
-                <label>E-mail<input type="email" value={customerEmail} onChange={event => setCustomerEmail(event.target.value)} autoComplete="email" /></label>
-                <label>CPF ou CNPJ<input value={cpfCnpj} onChange={event => setCpfCnpj(event.target.value)} inputMode="numeric" autoComplete="off" /></label>
+                <label className={`l4-checkout-contact-name${checkoutFieldErrors.name ? " is-invalid" : ""}`}>Nome completo<input ref={element => { checkoutFieldRefs.current.name = element; }} value={customerName} onChange={event => { setCustomerName(event.target.value); clearCheckoutFieldError("name"); }} autoComplete="name" required aria-invalid={Boolean(checkoutFieldErrors.name)} aria-describedby={checkoutFieldErrors.name ? "checkout-error-name" : undefined} />{checkoutFieldErrors.name ? <small id="checkout-error-name" className="l4-checkout-field-error">{checkoutFieldErrors.name}</small> : null}</label>
+                <label className={checkoutFieldErrors.email ? "is-invalid" : ""}>E-mail<input ref={element => { checkoutFieldRefs.current.email = element; }} type="email" value={customerEmail} onChange={event => { setCustomerEmail(event.target.value); clearCheckoutFieldError("email"); }} autoComplete="email" required aria-invalid={Boolean(checkoutFieldErrors.email)} aria-describedby={checkoutFieldErrors.email ? "checkout-error-email" : undefined} />{checkoutFieldErrors.email ? <small id="checkout-error-email" className="l4-checkout-field-error">{checkoutFieldErrors.email}</small> : null}</label>
+                <label className={checkoutFieldErrors.document ? "is-invalid" : ""}>CPF ou CNPJ<input ref={element => { checkoutFieldRefs.current.document = element; }} value={cpfCnpj} onChange={event => { setCpfCnpj(formatBuyerDocumentInput(event.target.value)); clearCheckoutFieldError("document"); }} inputMode="numeric" autoComplete="off" required aria-invalid={Boolean(checkoutFieldErrors.document)} aria-describedby={checkoutFieldErrors.document ? "checkout-error-document" : undefined} />{checkoutFieldErrors.document ? <small id="checkout-error-document" className="l4-checkout-field-error">{checkoutFieldErrors.document}</small> : null}</label>
               </div>
             </section>
 
-            <section className="l4-checkout-section" aria-labelledby="checkout-shipping-title">
+              <section ref={element => { checkoutFieldRefs.current.shipping = element; }} className={`l4-checkout-section${checkoutFieldErrors.shipping ? " is-invalid" : ""}`} aria-labelledby="checkout-shipping-title" aria-invalid={Boolean(checkoutFieldErrors.shipping)} aria-describedby={checkoutFieldErrors.shipping ? "checkout-error-shipping" : undefined} tabIndex={-1}>
               <div className="l4-checkout-section-heading"><span>02</span><div><h2 id="checkout-shipping-title">Entrega</h2><p>Calcule o frete e preencha o endereço.</p></div></div>
               {savedAddresses.length > 0 ? (
                 <div className="l4-checkout-saved-address">
@@ -933,17 +971,17 @@ function PagamentoContent() {
                 </div>
               ) : null}
               <div className="l4-checkout-cep-row">
-                <label>CEP<input value={formatCep(cep)} onChange={event => setCep(sanitizeCep(event.target.value))} inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" aria-describedby="checkout-shipping-status" /></label>
-                <button type="button" onClick={handleLookupCep} disabled={sanitizeCep(cep).length !== 8 || addressLoading || shippingLoading}>{addressLoading ? "Consultando..." : shippingLoading ? "Calculando..." : "Consultar CEP"}</button>
+                <label className={checkoutFieldErrors.cep ? "is-invalid" : ""}>CEP<input ref={element => { checkoutFieldRefs.current.cep = element; }} value={formatCep(cep)} onChange={event => { setCep(sanitizeCep(event.target.value)); clearCheckoutFieldError("cep"); }} inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" required aria-invalid={Boolean(checkoutFieldErrors.cep)} aria-describedby={["checkout-shipping-status", checkoutFieldErrors.cep ? "checkout-error-cep" : ""].filter(Boolean).join(" ")} />{checkoutFieldErrors.cep ? <small id="checkout-error-cep" className="l4-checkout-field-error">{checkoutFieldErrors.cep}</small> : null}</label>
+                <button type="button" onClick={handleLookupCep} disabled={!isCompleteCep(cep) || addressLoading || shippingLoading}>{addressLoading ? "Consultando..." : shippingLoading ? "Calculando..." : "Consultar CEP"}</button>
               </div>
               <div id="checkout-shipping-status" className="l4-checkout-live" aria-live="polite">{addressLoading ? <p>Consultando endereço...</p> : shippingLoading ? <p>Calculando modalidades de entrega...</p> : shippingError ? <p className="is-error">{shippingError}</p> : null}</div>
               <div className="l4-checkout-fields l4-checkout-address-fields">
-                <label className="l4-checkout-field-wide">Rua<input value={addressStreet} onChange={event => setAddressStreet(event.target.value)} autoComplete="address-line1" /></label>
-                <label>Número<input value={addressNumber} onChange={event => setAddressNumber(event.target.value)} autoComplete="address-line2" /></label>
+                <label className={`l4-checkout-field-wide${checkoutFieldErrors.street ? " is-invalid" : ""}`}>Rua<input ref={element => { checkoutFieldRefs.current.street = element; }} value={addressStreet} onChange={event => { setAddressStreet(event.target.value); clearCheckoutFieldError("street"); }} autoComplete="address-line1" required aria-invalid={Boolean(checkoutFieldErrors.street)} aria-describedby={checkoutFieldErrors.street ? "checkout-error-street" : undefined} />{checkoutFieldErrors.street ? <small id="checkout-error-street" className="l4-checkout-field-error">{checkoutFieldErrors.street}</small> : null}</label>
+                <label className={checkoutFieldErrors.number ? "is-invalid" : ""}>Número<input ref={element => { checkoutFieldRefs.current.number = element; }} value={addressNumber} onChange={event => { setAddressNumber(event.target.value); clearCheckoutFieldError("number"); }} autoComplete="address-line2" required aria-invalid={Boolean(checkoutFieldErrors.number)} aria-describedby={checkoutFieldErrors.number ? "checkout-error-number" : undefined} />{checkoutFieldErrors.number ? <small id="checkout-error-number" className="l4-checkout-field-error">{checkoutFieldErrors.number}</small> : null}</label>
                 <label>Complemento <em>opcional</em><input value={addressComplement} onChange={event => setAddressComplement(event.target.value)} /></label>
-                <label>Bairro<input value={addressNeighborhood} onChange={event => setAddressNeighborhood(event.target.value)} autoComplete="address-level3" /></label>
-                <label>Cidade<input value={addressCity} onChange={event => setAddressCity(event.target.value)} autoComplete="address-level2" /></label>
-                <label>UF<input value={addressState} onChange={event => setAddressState(event.target.value.toUpperCase().slice(0, 2))} autoComplete="address-level1" maxLength={2} /></label>
+                <label className={checkoutFieldErrors.neighborhood ? "is-invalid" : ""}>Bairro<input ref={element => { checkoutFieldRefs.current.neighborhood = element; }} value={addressNeighborhood} onChange={event => { setAddressNeighborhood(event.target.value); clearCheckoutFieldError("neighborhood"); }} autoComplete="address-level3" required aria-invalid={Boolean(checkoutFieldErrors.neighborhood)} aria-describedby={checkoutFieldErrors.neighborhood ? "checkout-error-neighborhood" : undefined} />{checkoutFieldErrors.neighborhood ? <small id="checkout-error-neighborhood" className="l4-checkout-field-error">{checkoutFieldErrors.neighborhood}</small> : null}</label>
+                <label className={checkoutFieldErrors.city ? "is-invalid" : ""}>Cidade<input ref={element => { checkoutFieldRefs.current.city = element; }} value={addressCity} onChange={event => { setAddressCity(event.target.value); clearCheckoutFieldError("city"); }} autoComplete="address-level2" required aria-invalid={Boolean(checkoutFieldErrors.city)} aria-describedby={checkoutFieldErrors.city ? "checkout-error-city" : undefined} />{checkoutFieldErrors.city ? <small id="checkout-error-city" className="l4-checkout-field-error">{checkoutFieldErrors.city}</small> : null}</label>
+                <label className={checkoutFieldErrors.state ? "is-invalid" : ""}>UF<input ref={element => { checkoutFieldRefs.current.state = element; }} value={addressState} onChange={event => { setAddressState(event.target.value.toUpperCase().slice(0, 2)); clearCheckoutFieldError("state"); }} autoComplete="address-level1" maxLength={2} required aria-invalid={Boolean(checkoutFieldErrors.state)} aria-describedby={checkoutFieldErrors.state ? "checkout-error-state" : undefined} />{checkoutFieldErrors.state ? <small id="checkout-error-state" className="l4-checkout-field-error">{checkoutFieldErrors.state}</small> : null}</label>
               </div>
               {shippingOptions.length > 0 ? (
                 <div
@@ -957,19 +995,18 @@ function PagamentoContent() {
                       className={
                         selectedShippingId === option.id ? "is-selected" : ""
                       }
-                      onClick={() => setSelectedShippingId(option.id)}
+                      onClick={() => { setSelectedShippingId(option.id); clearCheckoutFieldError("shipping"); }}
                     >
                       <span>
-                        <strong>{option.label}</strong>
-                        <small>
-                          {option.description} · {transportEstimate(option)}
-                        </small>
+                      <strong>{option.label}</strong>
+                      <small>{option.description} · {transportEstimate(option)}</small>
                       </span>
                       <strong>{formatPrice(option.price)}</strong>
                     </button>
                   ))}
                 </div>
               ) : null}
+              {checkoutFieldErrors.shipping ? <p id="checkout-error-shipping" className="l4-checkout-field-error" role="alert">{checkoutFieldErrors.shipping}</p> : null}
               {selectedShipping ? <p className="l4-checkout-delivery-note">{transportEstimate(selectedShipping)} {TRANSPORT_DEADLINE_NOTICE}</p> : null}
             </section>
 
@@ -999,14 +1036,14 @@ function PagamentoContent() {
               <DropQuotaNotice />
               <CheckoutPreorderNotice items={cart.items} />
               {isMobile && cart.items.filter(item=>item.product.salesMode==='PREORDER').map(item=><PreorderInfo key={getItemKey(item.product.id,item.selectedOptions,item.variant?.variantId)} product={item.product} compact />)}
-              <div><span>Total do pedido</span><strong>{formatPrice(orderTotal)}</strong></div>
-              <button type="button" onClick={() => void handleCheckout()} disabled={!isCatalogReady || hasUnavailableItems || dropQuotaBlocked || !hasCompleteCheckoutData || createAsaasCharge.isPending || stockAttemptPending || Boolean(paymentData) || stockCartInvalid || Boolean(stockResumeError) || stockConsulting || stockUnderAnalysis || stockCheckoutBlocked}>{stockAttemptPending || createAsaasCharge.isPending ? "Preparando checkout..." : paymentData || stockPaymentData?.status === "paid" ? "Compra em acompanhamento" : "Finalizar compra"}</button>
+              <div><span>Total do pedido</span><strong>{selectedShipping ? formatPrice(orderTotal) : "A calcular"}</strong></div>
+              <button type="button" onClick={() => void handleCheckout()} disabled={!isCatalogReady || hasUnavailableItems || dropQuotaBlocked || createAsaasCharge.isPending || stockAttemptPending || Boolean(paymentData) || stockCartInvalid || Boolean(stockResumeError) || stockConsulting || stockUnderAnalysis || stockCheckoutBlocked}>{stockAttemptPending || createAsaasCharge.isPending ? "Preparando checkout..." : paymentData || stockPaymentData?.status === "paid" ? "Compra em acompanhamento" : "Finalizar compra"}</button>
               {hasUnavailableItems && !stockCheckoutBlocked ? (
                 <p className="is-error" role="alert">
                   Um item da sacola não está disponível na quantidade escolhida (estoque ou capacidade da pré-venda). Ajuste as quantidades.
                 </p>
               ) : null}
-              {!hasCompleteCheckoutData && !paymentData && !stockPaymentData ? <p className="l4-checkout-validation-note" aria-live="polite">{showAuthPrompt ? "Entre ou crie uma conta para finalizar a compra." : "Preencha contato, endereço e frete para finalizar."}</p> : null}
+              {!hasCompleteCheckoutData && !checkoutValidationAttemptedRef.current && !paymentData && !stockPaymentData && !showAuthPrompt ? <p className="l4-checkout-validation-note">O total e o frete serão calculados após escolher a modalidade de entrega.</p> : null}
               {stockCartInvalid ? <p className="l4-checkout-validation-note is-error" role="alert">{stockCartInvalidMessage}</p> : null}
               {stockResumeError ? <p className="l4-checkout-validation-note is-error" role="alert">{stockResumeError} <button type="button" onClick={() => void refreshStockAttempt()}>Consultar status</button></p> : null}
               <p><LockKeyhole size={14} aria-hidden="true" /> Seus dados estão protegidos e sua compra é processada com segurança.</p>

@@ -17,26 +17,34 @@ function visiblePrice(container: HTMLElement) {
   const strong = container.querySelector(".l4-catalog-card-bottom strong") as HTMLElement;
   const clone = strong.cloneNode(true) as HTMLElement;
   clone.querySelectorAll(".l4-sr-only").forEach(node => node.remove());
-  return { visible: clone.textContent, full: strong.textContent };
+  return { visible: clone.textContent?.replace(/ /g, " "), full: strong.textContent?.replace(/ /g, " ") };
 }
 const renderCard = (over: Parameters<typeof product>[0]) =>
   render(<MemoryRouter><ProductCard product={product(over)} /></MemoryRouter>);
 
 describe("ProductCard price (storefront, minimalist)", () => {
-  it("shows the plain Brazilian number with two decimals and keeps 'R$' only for assistive tech", () => {
+  it("shows the Brazilian currency with two decimals", () => {
     const { container } = renderCard({ price: 89 });
-    expect(visiblePrice(container)).toEqual({ visible: "89,00", full: "R$ 89,00" });
+    expect(visiblePrice(container)).toEqual({ visible: "R$ 89,00", full: "R$ 89,00" });
   });
 
   it("formats values above 1.000 and non-round values", () => {
-    expect(visiblePrice(renderCard({ price: 1289.9 }).container).visible).toBe("1.289,90");
-    expect(visiblePrice(renderCard({ price: 129.9 }).container).visible).toBe("129,90");
+    expect(visiblePrice(renderCard({ price: 1289.9 }).container).visible).toBe("R$ 1.289,90");
+    expect(visiblePrice(renderCard({ price: 129.9 }).container).visible).toBe("R$ 129,90");
   });
 
   it("applies to pre-order products too and leaves the badge untouched", () => {
     const { container } = renderCard({ price: 149, salesMode: "PREORDER", productionBatch: null } as never);
-    expect(visiblePrice(container).visible).toBe("149,00");
+    expect(visiblePrice(container).visible).toBe("R$ 149,00");
     expect(screen.getByText(/PRÉ-VENDA/)).toBeTruthy();
+  });
+});
+
+describe("ProductCard availability badge", () => {
+  it("does not use aggregate product stock when all variants are unsellable", () => {
+    renderCard({ stock: 6, hasVariants: true, hasSellableVariants: false });
+    expect(screen.getByText("INDISPONÍVEL")).toBeTruthy();
+    expect(screen.queryByText("ESTOQUE REDUZIDO")).toBeNull();
   });
 });
 

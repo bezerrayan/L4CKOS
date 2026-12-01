@@ -127,7 +127,7 @@ export function CheckoutPreorderNotice({ items }: { items: { product: Pick<Produ
   return <section className="l4-preorder l4-preorder-checkout" aria-label="Importante sobre este pedido">
     <h3>IMPORTANTE SOBRE ESTE PEDIDO</h3>
     <strong>Item em pré-venda</strong>
-    <p>O pagamento confirma sua participação no lote; a fabricação segue o calendário do fornecedor e não começa necessariamente na data da compra. O valor é cobrado integralmente no checkout.</p>
+    <p>O pagamento confirma sua participação no lote. A fabricação segue o calendário indicado para esse lote; preparação e postagem acontecem depois, conforme o andamento da produção. O valor é cobrado integralmente no checkout.</p>
     <p>{PRODUCTION_DEADLINE_NOTICE}</p><p>{TRANSPORT_DEADLINE_NOTICE}</p>
     <MixedShippingNotice items={items} />
   </section>;

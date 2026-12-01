@@ -36,6 +36,13 @@ describe("coming-soon mode: the teaser owns the viewport", () => {
     expect(await screen.findByTestId("coming-soon")).toBeTruthy();
     expect(screen.queryByTestId("store-header")).toBeNull();
   });
+
+  it("leaves the Coming Soon document title untouched", async () => {
+    document.title = "L4CKOS — Em breve";
+    open("/");
+    expect(await screen.findByTestId("coming-soon")).toBeTruthy();
+    expect(document.title).toBe("L4CKOS — Em breve");
+  });
 });
 
 describe("store mode: /em-breve keeps the regular store layout (unchanged)", () => {

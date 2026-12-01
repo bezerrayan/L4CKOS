@@ -29,6 +29,21 @@ export function sanitizeCep(value: string): string {
   return value.replace(/\D/g, "").slice(0, 8);
 }
 
+export function formatCep(value: string): string {
+  const digits = sanitizeCep(value);
+  return digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+}
+
+export function isCompleteCep(value: string): boolean {
+  return sanitizeCep(value).length === 8;
+}
+
+export function sortShippingOptionsByPrice<T extends { price: number }>(options: readonly T[]): T[] {
+  return options.map((option, index) => ({ option, index }))
+    .sort((a, b) => a.option.price - b.option.price || a.index - b.index)
+    .map(({ option }) => option);
+}
+
 /**
  * Body for `/api/shipping/quote`.
  * `cartTotalReais` is the cart subtotal in reais (CartItem prices are already
@@ -71,7 +86,7 @@ export function interpretShippingQuote(
   opts: { showTechnicalDetails?: boolean } = {},
 ): ShippingQuoteOutcome {
   const raw = Array.isArray(data?.options) ? data!.options : [];
-  const options = raw.filter(isShippingOption);
+  const options = sortShippingOptionsByPrice(raw.filter(isShippingOption));
   if (options.length === 0) return { kind: "unavailable", error: SHIPPING_NO_OPTIONS_MESSAGE };
 
   const providerError = (data?.providerError ?? "").replace(/\s*\|\s*/g, "; ").replace(/\s+/g, " ").trim();

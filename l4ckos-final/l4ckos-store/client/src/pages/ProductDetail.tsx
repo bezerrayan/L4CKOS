@@ -32,6 +32,7 @@ import "./ProductDetail.css";
 import { DEFAULT_COLORS, DEFAULT_SIZES } from "@shared/catalogOptions";
 import { sortSizeLabels } from "../lib/sizeOrder";
 import { formatStorefrontPrice } from "../utils/storefrontPrice";
+import { formatCep, isCompleteCep, sanitizeCep, sortShippingOptionsByPrice } from "../lib/shippingQuote";
 const COLOR_HEX_BY_NAME: Record<string, string> = {
   preto: "#1a1a1a",
   branco: "#ffffff",
@@ -62,15 +63,6 @@ type ShippingOption = {
   minDays: number | null;
   maxDays: number | null;
 };
-
-function sanitizeCep(value: string) {
-  return value.replace(/\D/g, "").slice(0, 8);
-}
-
-function formatCep(value: string) {
-  const digits = sanitizeCep(value);
-  return digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
-}
 
 function normalizePrice(value: number) {
   return productPriceFromCents(value);
@@ -130,6 +122,9 @@ export default function ProductDetail() {
     refetchOnMount: "always",
     refetchInterval: 15000,
   });
+  useEffect(() => {
+    document.title = productQuery.data?.name ? `${productQuery.data.name} — L4CKOS` : "Produto — L4CKOS";
+  }, [productQuery.data?.name]);
   const sellableVariantsQuery = trpc.products.sellableVariants.useQuery(productId ?? 0, {
     enabled: Boolean(productId),
     staleTime: 0,
@@ -429,7 +424,7 @@ export default function ProductDetail() {
     const normalizedCep = sanitizeCep(cep);
     setShippingError("");
 
-    if (normalizedCep.length !== 8) {
+    if (!isCompleteCep(normalizedCep)) {
       setShippingOptions([]);
       setShippingError("Informe um CEP válido com 8 dígitos.");
       return;
@@ -452,7 +447,7 @@ export default function ProductDetail() {
       if (context !== shippingContextRef.current) return;
       if (!response.ok) throw new Error(data.error || "Não foi possível calcular o frete.");
 
-      setShippingOptions(data.options || []);
+      setShippingOptions(sortShippingOptionsByPrice(data.options || []));
       setShippingError(data.warning || (data.options?.length ? "" : "Não há cotação disponível para este CEP. Consulte a loja antes de comprar."));
       trackStoreEvent("shipping_quoted", { product_id: product.id, options_count: data.options?.length ?? 0 });
     } catch (error) {
@@ -557,11 +552,11 @@ export default function ProductDetail() {
           </div>
 
           <div style={styles.priceSection as CSSProperties}>
-            <p className="l4-product-price"><span className="l4-sr-only">R$ </span>{formattedPrice}</p>
-            {product.description ? <p style={styles.priceDescription as CSSProperties}>{product.description}</p> : null}
+            <p className="l4-product-price">{formattedPrice}</p>
+            {product.description ? <p style={{ ...styles.priceDescription, whiteSpace: "pre-line" } as CSSProperties}>{product.description}</p> : null}
           </div>
 
-          <div style={styles.sectionBlock as CSSProperties}>
+          {colorOptions.length > 0 ? <div style={styles.sectionBlock as CSSProperties}>
             <h3 style={styles.sectionTitle as CSSProperties}>Cores disponíveis</h3>
             {hasVariants && publicVariants.length === 0 ? <p className="l4-product-option-note" role="status">Nenhuma combinação está disponível para seleção no momento.</p> : null}
             <div style={styles.colorGrid as CSSProperties}>
@@ -602,13 +597,13 @@ export default function ProductDetail() {
                 })()
               ))}
             </div>
-            <p style={styles.selectedLabel as CSSProperties}>
+            {selectedColor ? <p style={styles.selectedLabel as CSSProperties}>
               Selecionado:{" "}
-              <strong style={selectedColor ? styles.selectedValue : undefined}>{selectedColor || "Nenhuma cor"}</strong>
-            </p>
-          </div>
+              <strong style={styles.selectedValue}>{selectedColor}</strong>
+            </p> : null}
+          </div> : null}
 
-          <div style={styles.sectionBlock as CSSProperties}>
+          {sizeOptions.length > 0 ? <div style={styles.sectionBlock as CSSProperties}>
             <h3 style={styles.sectionTitle as CSSProperties}>{product.sizeType === "numeric" ? "Tamanho (numérico)" : "Tamanho"}</h3>
             <div
               style={{
@@ -634,11 +629,11 @@ export default function ProductDetail() {
                 </button>
               ))}
             </div>
-            <p style={styles.selectedLabel as CSSProperties}>
+            {selectedSize ? <p style={styles.selectedLabel as CSSProperties}>
               Selecionado:{" "}
-              <strong style={selectedSize ? styles.selectedValue : undefined}>{selectedSize || "Nenhum tamanho"}</strong>
-            </p>
-          </div>
+              <strong style={styles.selectedValue}>{selectedSize}</strong>
+            </p> : null}
+          </div> : null}
 
           <div style={styles.sectionBlock as CSSProperties}>
             <h3 style={styles.sectionTitle as CSSProperties}>Quantidade</h3>
@@ -714,15 +709,12 @@ export default function ProductDetail() {
             </p>
           )}
 
-          {availabilityUnknown ? (
-            <div style={styles.stockInfo as CSSProperties} role="status">
-              <span style={{ color: "#ff869a" }}>Não foi possível verificar a disponibilidade agora. Tente novamente em instantes.</span>
-            </div>
-          ) : null}
           {!availabilityUnknown && product.salesMode !== "PREORDER" && (hasVariants || product.stock >= 0) && (
             <div style={styles.stockInfo as CSSProperties} role="status">
               <span style={{ color: (hasVariants ? Number(selectedVariant?.availableUnits ?? 0) : product.stock) > 5 ? "#d1d5db" : "#ff869a" }}>
-                {hasVariants && !selectedVariant
+                {hasVariants && publicVariants.length === 0
+                  ? "Indisponível no momento"
+                  : hasVariants && !selectedVariant
                   ? "Selecione uma combinação disponível"
                   : (hasVariants ? Number(selectedVariant?.availableUnits ?? 0) : product.stock) > 5
                   ? "Disponível para compra"
@@ -765,7 +757,7 @@ export default function ProductDetail() {
                   <div key={option.id} style={styles.shippingResult as CSSProperties}>
                     <div style={styles.shippingResultInfo as CSSProperties}>
                       <strong>{option.label}</strong>
-                      <span style={styles.shippingResultDeadline as CSSProperties}>{transportEstimate(option)}</span>
+                      <span style={styles.shippingResultDeadline as CSSProperties}>{option.description} · {transportEstimate(option)}</span>
                     </div>
                     <strong>{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(option.price)}</strong>
                   </div>
@@ -777,7 +769,7 @@ export default function ProductDetail() {
           <div className="l4-detail-disclosures">
             <details className="l4-detail-disclosure">
               <summary>DETALHES DO PRODUTO</summary>
-              {(product.fullDescription || product.description) && <p>{product.fullDescription || product.description}</p>}
+              {(product.fullDescription || product.description) && <p style={{ whiteSpace: "pre-line" }}>{product.fullDescription || product.description}</p>}
               <p>{purchaseHighlights[0]}</p>
             </details>
             <details className="l4-detail-disclosure">
@@ -817,6 +809,8 @@ function RelatedProducts({ currentId, category }: { currentId: number; category:
         id: item.id, name: item.name, category: item.category ?? undefined,
         price: normalizePrice(Number(item.price)), stock: Number(item.stock ?? 0),
         salesMode: item.salesMode, productionBatch: item.productionBatch,
+        hasVariants: item.hasVariants,
+        hasSellableVariants: item.hasSellableVariants,
         image: resolveProductImageUrl(item.imageUrl),
         imageThumbnail: resolveProductImageUrl(item.imageThumbnailUrl || item.imageUrl),
       }));

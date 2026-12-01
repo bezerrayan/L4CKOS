@@ -83,9 +83,9 @@ describe("ProductDetail — purchase states communicated to the customer", () =>
     expect((screen.getByRole("button", { name: "Indisponível" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("explains that availability could not be verified when the variants request fails (no misleading stock text)", () => {
+  it("does not show an availability error before customer interaction when the variants request fails", () => {
     render_("error");
-    expect(screen.getByText(/Não foi possível verificar a disponibilidade/)).toBeTruthy();
+    expect(screen.queryByText(/Não foi possível verificar a disponibilidade/)).toBeNull();
     expect(screen.queryByText(/Estoque reduzido|Disponível para compra/)).toBeNull();
     expect((screen.getByRole("button", { name: "Indisponível" }) as HTMLButtonElement).disabled).toBe(true);
   });
