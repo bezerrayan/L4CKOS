@@ -1556,9 +1556,9 @@
     radial-gradient(ellipse 29% 48% at 78% 48%, rgba(232,0,42,.14), rgba(232,0,42,.045) 42%, transparent 72%),
     url("/images/hero/montanhas-l4ckos-bg.webp"),
     linear-gradient(180deg, rgba(8,8,8,0) 0%, rgba(8,8,8,.74) 100%);
-  background-position: center, center bottom, center;
+  background-position: center, center 66%, center;
   background-repeat: no-repeat;
-  background-size: auto, max(1500px, 100%) auto, auto;
+  background-size: auto, cover, auto;
 }
 .l4-home-hero-carousel-frame::after { top: 18px; right: 18px; width: 38px; height: 38px; border: 0; border-top: 2px solid rgba(232,0,42,.76); border-right: 2px solid rgba(232,0,42,.76); filter: none; }
 .l4-home-hero-carousel-copy h3 .is-red { margin-top: .14em; }
@@ -1828,7 +1828,7 @@
 .l4-home-confidence .l4-home-section-title { margin-top: 0; }
 
 /* Campaign content is rendered as one record; retain the brand ribbons below the hero. */
-.l4-home-hero { display: block; min-height: 0; }
+.l4-home-hero { display: block; min-height: clamp(440px, 55svh, 600px); }
 .l4-home-hero-inner { display: block; width: min(100%, 1440px); min-height: 0; margin-inline: auto; }
 .l4-home-hero-inner > .l4-hero-editorial { width: 100%; }
 
@@ -1839,14 +1839,19 @@
     radial-gradient(ellipse 29% 48% at 78% 48%, rgba(232,0,42,.14), rgba(232,0,42,.045) 42%, transparent 72%),
     url("/images/hero/montanhas-l4ckos-bg.webp"),
     linear-gradient(180deg, rgba(8,8,8,0) 0%, rgba(8,8,8,.74) 100%);
-  background-position: center, center 36%, center;
+  background-position: center, center 66%, center;
   background-repeat: no-repeat;
-  background-size: auto, 100% auto, auto;
+  background-size: auto, cover, auto;
 }
 
 @media (max-width: 640px) {
+  .l4-home-hero { min-height: clamp(360px, 48svh, 460px); }
+  .l4-home-hero-bg {
+    background-position: center, 48% 66%, center;
+    background-size: auto, max(100%, 156vw) auto, auto;
+  }
   .l4-home-preview .l4-home-hero-bg {
-    background-position: center, center, center;
-    background-size: auto, cover, auto;
+    background-position: center, 48% 66%, center;
+    background-size: auto, max(100%, 156vw) auto, auto;
   }
 }

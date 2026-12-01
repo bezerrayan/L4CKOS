@@ -1992,7 +1992,7 @@ small {
   background: #080808;
 }
 
-.l4-page-shell > *:not(.l4-home):not(.coming-root):not(.l4-catalog-page):not(.l4-product-page):not(.l4-bag-page):not(.l4-checkout-page) {
+.l4-page-shell > *:not(.l4-home):not(.coming-root):not(.l4-catalog-page):not(.l4-product-page):not(.l4-bag-page):not(.l4-checkout-page):not(.l4-about) {
   max-width: 1400px;
   margin: 0 auto;
   padding: 32px 24px 48px;
