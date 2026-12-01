@@ -552,7 +552,7 @@ export default function ProductDetail() {
           </div>
 
           <div style={styles.priceSection as CSSProperties}>
-            <p className="l4-product-price">{formattedPrice}</p>
+            <p className="l4-product-price"><span className="l4-sr-only">R$ </span>{formattedPrice}</p>
             {product.description ? <p style={{ ...styles.priceDescription, whiteSpace: "pre-line" } as CSSProperties}>{product.description}</p> : null}
           </div>
 
