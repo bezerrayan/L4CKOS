@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "../test/setupDom";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -81,13 +81,19 @@ describe("Pagamento — anonymous visitor", () => {
     expect(seen.find(el => el.tagName === "INPUT")).toBeUndefined(); // CTA comes before the first form field
   });
 
-  it("keeps the finalize button disabled, explains why, and creates no order or payment", async () => {
+  it("keeps the finalize button enabled, blocks an invalid submit with per-field messages, and creates no order or payment", async () => {
     session.user = null;
-    mount();
+    const { user } = mount();
     await screen.findByRole("region", { name: /entre para finalizar/i });
     const finalize = screen.getByRole("button", { name: /Finalizar compra|Preparando checkout/ }) as HTMLButtonElement;
-    expect(finalize.disabled).toBe(true);
-    expect(document.body.textContent).toMatch(/Entre ou crie uma conta para finalizar/i);
+    expect(finalize.disabled).toBe(false);
+    await user.click(finalize);
+    expect(document.body.textContent).toMatch(/Informe seu nome e sobrenome/i);
+    expect(document.body.textContent).toMatch(/Informe um e-mail válido/i);
+    expect(document.body.textContent).toMatch(/Informe um CPF ou CNPJ válido/i);
+    expect(document.body.textContent).toMatch(/Informe um CEP válido com 8 dígitos/i);
+    expect(document.body.textContent).toMatch(/Calcule e selecione uma modalidade de frete/i);
+    await waitFor(() => expect(document.activeElement?.getAttribute("autocomplete")).toBe("name")); // focus moves to the first invalid field
     expect(create).not.toHaveBeenCalled();
     expect(charge).not.toHaveBeenCalled();
   });

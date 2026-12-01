@@ -204,3 +204,19 @@ describe("ProductDetail — safe description formatting", () => {
     expect(full.textContent).toBe(fullDescription);
   });
 });
+
+describe("ProductDetail — storefront price (minimalist)", () => {
+  it("shows the price without the R$ prefix and keeps R$ for assistive tech only", () => {
+    serve(catalog());
+    const { container } = render(
+      <MemoryRouter initialEntries={["/produto/1"]}>
+        <ToastProvider><CartProvider><Routes><Route path="/produto/:id" element={<ProductDetail />} /></Routes></CartProvider></ToastProvider>
+      </MemoryRouter>,
+    );
+    const price = container.querySelector(".l4-product-price") as HTMLElement;
+    const clone = price.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll(".l4-sr-only").forEach(node => node.remove());
+    expect(clone.textContent?.replace(/ /g, " ").trim()).toBe("99,90");
+    expect(price.textContent?.replace(/ /g, " ").trim()).toBe("R$ 99,90");
+  });
+});
