@@ -16,6 +16,7 @@ import { CartProvider } from "../contexts/CartContext";
 import { ToastProvider } from "../contexts/ToastContext";
 import { resetTrpc, setTrpc } from "../test/fakeTrpc";
 import ProductDetail from "./ProductDetail";
+import { productHasSizeGuide, SIZE_GUIDE_MEASUREMENTS } from "./ProductSizeGuide";
 
 type Sellable = { variantId: number; color: string; size: string; price: number; availableUnits: number | null; available: true };
 // What the public `products.sellableVariants` procedure returns: only sellable rows (inactive and sold-out rows never reach the client).
@@ -25,11 +26,11 @@ const catalog = (): Sellable[] => [
   { variantId: 14, color: "Branco", size: "G", price: 9990, availableUnits: 5, available: true },
 ];
 
-function serve(variants: Sellable[], description = "d", fullDescription = "") {
+function serve(variants: Sellable[], description = "d", fullDescription = "", productName = "Camiseta Built for Adventure") {
   setTrpc("products.getById.useQuery", () => ({
     isLoading: false,
     data: {
-      id: 1, name: "Camiseta Built for Adventure", description, fullDescription, price: 9990, stock: 8, category: "camisetas",
+      id: 1, name: productName, description, fullDescription, price: 9990, stock: 8, category: "camisetas",
       imageUrl: "", images: [], optionColors: "[]", optionSizes: "[]", sizeType: "alpha", salesMode: "STOCK", productionBatch: null,
     },
   }));
@@ -39,8 +40,8 @@ function serve(variants: Sellable[], description = "d", fullDescription = "") {
   }));
 }
 
-function setup(variants = catalog()) {
-  serve(variants);
+function setup(variants = catalog(), productName = "Camiseta Built for Adventure") {
+  serve(variants, "d", "", productName);
   const user = userEvent.setup();
   render(
     <MemoryRouter initialEntries={["/produto/1"]}>
@@ -99,6 +100,72 @@ describe("ProductDetail — variants (V6 UI over the server's sellable catalog)"
     size("M").focus();
     await user.keyboard("{Enter}");
     expect(size("M").getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("ProductDetail — visual size guide", () => {
+  it("uses only the approved P to GG measurements and does not add XG", () => {
+    expect(SIZE_GUIDE_MEASUREMENTS).toEqual({
+      traditional: [
+        { size: "P", width: 47, height: 64, sleeveHeight: 21.5, sleeve: 16 },
+        { size: "M", width: 49, height: 68, sleeveHeight: 22.5, sleeve: 16 },
+        { size: "G", width: 53, height: 75, sleeveHeight: 23.5, sleeve: 18 },
+        { size: "GG", width: 55, height: 76, sleeveHeight: 25, sleeve: 18 },
+      ],
+      oversized: [
+        { size: "P", width: 52, height: 73, sleeveHeight: 22, sleeve: 20 },
+        { size: "M", width: 53, height: 75, sleeveHeight: 23, sleeve: 21 },
+        { size: "G", width: 56, height: 78, sleeveHeight: 24, sleeve: 22 },
+        { size: "GG", width: 58, height: 80, sleeveHeight: 25, sleeve: 23 },
+      ],
+    });
+    expect(productHasSizeGuide("Camisa Street", "camisas")).toBe(true);
+    expect(productHasSizeGuide("Moletom Street", "uniformes")).toBe(false);
+  });
+
+  it("opens the guide, highlights a comparison row without changing the purchase size, and closes with X", async () => {
+    const user = setup();
+    await user.click(color(/Selecionar cor Preto/));
+    await user.click(size("M"));
+    const purchaseMedium = size("M");
+    const purchaseLarge = size("G");
+    await user.click(screen.getByRole("button", { name: "Guia de medidas" }));
+
+    const dialog = screen.getByRole("dialog", { name: "GUIA DE MEDIDAS." });
+    expect(screen.getByRole("button", { name: "Tradicional" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Destacar tamanho M no guia" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("columnheader", { name: "C — Altura da manga" })).toBeTruthy();
+    expect(screen.getByRole("row", { name: /P 47 64 21,5 16/ })).toBeTruthy();
+    expect(screen.getByText(/Posicione uma camiseta sua sobre uma superfície plana/)).toBeTruthy();
+    expect(screen.getByText("Tolerância de fabricação: ±2 cm.")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Destacar tamanho G no guia" }));
+    expect(screen.getByRole("button", { name: "Destacar tamanho G no guia" }).getAttribute("aria-pressed")).toBe("true");
+    expect(purchaseMedium.getAttribute("aria-pressed")).toBe("true");
+    expect(purchaseLarge.getAttribute("aria-pressed")).toBe("false");
+    expect(cartInStorage()).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Fechar guia de medidas" }));
+    expect(dialog.isConnected).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Adicionar à sacola" }));
+    await waitFor(() => expect(cartInStorage()).toHaveLength(1));
+    expect(cartInStorage()[0]).toMatchObject({ variant: { variantId: 11, size: "M" }, selectedOptions: { tamanho: "M" } });
+  });
+
+  it("starts oversized products on the oversized chart, switches visually, and closes with Escape", async () => {
+    const user = setup(catalog(), "Camisa Personalizada — Oversized");
+    await user.click(screen.getByRole("button", { name: "Guia de medidas" }));
+
+    expect(screen.getByRole("button", { name: "Oversized" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("row", { name: /P 52 73 22 20/ })).toBeTruthy();
+    expect(screen.queryByRole("row", { name: /P 47 64 21,5 16/ })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Tradicional" }));
+    expect(screen.getByRole("button", { name: "Tradicional" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("row", { name: /GG 55 76 25 18/ })).toBeTruthy();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "GUIA DE MEDIDAS." })).toBeNull();
   });
 });
 

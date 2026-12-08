@@ -27,6 +27,7 @@ import { productPriceFromCents } from "../utils/money";
 import ProductCard from "../components/ProductCard";
 import type { Product } from "../types/product";
 import { Heart } from "lucide-react";
+import ProductSizeGuide, { productHasSizeGuide } from "./ProductSizeGuide";
 import "./ProductDetail.css";
 
 import { DEFAULT_COLORS, DEFAULT_SIZES } from "@shared/catalogOptions";
@@ -633,6 +634,9 @@ export default function ProductDetail() {
               Selecionado:{" "}
               <strong style={styles.selectedValue}>{selectedSize}</strong>
             </p> : null}
+            {productHasSizeGuide(product.name, product.category ?? "") ? (
+              <ProductSizeGuide productName={product.name} selectedSize={selectedSize} />
+            ) : null}
           </div> : null}
 
           <div style={styles.sectionBlock as CSSProperties}>
