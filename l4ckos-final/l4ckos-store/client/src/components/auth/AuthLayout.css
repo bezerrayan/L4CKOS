@@ -163,13 +163,11 @@
   background: var(--auth-red);
 }
 
-.l4-auth-toggle input:checked::before,
-.l4-auth-terms input:checked::before {
-  color: #fff;
-  content: "✓";
-  font-size: 12px;
-  font-weight: 900;
-  line-height: 1;
+.l4-auth-form .l4-auth-toggle input[type="checkbox"],
+.l4-auth-form .l4-auth-terms input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
 }
 
 .l4-auth-toggle:focus-within,

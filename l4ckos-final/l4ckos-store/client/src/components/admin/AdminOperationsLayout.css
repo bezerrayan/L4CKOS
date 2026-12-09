@@ -58,7 +58,8 @@
 .l4-admin .admin-orders-table-wrap th:nth-child(7) { width: 9%; }
 .l4-admin .admin-orders-table-wrap th:nth-child(8) { width: 13%; }
 .l4-admin .admin-orders-table-wrap td { overflow-wrap: anywhere; }
-.l4-admin .admin-orders-table-wrap tbody tr { height: 62px; }
+.l4-admin .admin-orders-table-wrap td[data-label="Logística"] .admin-order-status-badge { max-width: 100%; justify-content: flex-start; overflow-wrap: anywhere; text-align: left; white-space: normal !important; }
+.l4-admin .admin-orders-table-wrap tbody tr { min-height: 62px; }
 .l4-admin .admin-orders-table-wrap td[data-label="Ações"] { min-width: 0 !important; }
 .l4-admin .admin-order-row-actions { display: flex; min-width: 0; align-items: center; gap: 6px; }
 .l4-admin .admin-order-view-action { min-height: 32px; padding: 0 9px; border: 1px solid #414141; border-radius: 3px; background: #151515; color: #f2f2f2; font-size: 11px; font-weight: 650; white-space: nowrap; cursor: pointer; }
@@ -99,15 +100,17 @@
   .l4-admin .admin-order-detail-actions { justify-content: flex-start; }
   .l4-admin .admin-order-detail-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
-@media (max-width: 760px) {
+@media (max-width: 1100px) {
   .l4-admin .admin-orders-table-wrap table { min-width: 0 !important; table-layout: auto; }
   .l4-admin .admin-orders-table-wrap thead { display: none; }
   .l4-admin .admin-orders-table-wrap tbody { display: grid; }
   .l4-admin .admin-orders-table-wrap tr { display: grid; height: auto; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 12px; padding: 14px 11px; border-top: 1px solid var(--admin-line); }
-  .l4-admin .admin-orders-table-wrap td { display: grid; min-width: 0; gap: 4px; padding: 0 !important; border: 0; white-space: normal; }
+  .l4-admin .admin-orders-table-wrap td { display: grid; min-width: 0; gap: 4px; padding: 0 !important; border: 0 !important; white-space: normal; }
   .l4-admin .admin-orders-table-wrap td::before { color: #888; content: attr(data-label); font-size: 10px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; }
   .l4-admin .admin-orders-table-wrap td[data-label="Cliente"], .l4-admin .admin-orders-table-wrap td[data-label="Ações"] { grid-column: 1 / -1; }
   .l4-admin .admin-orders-table-wrap td[data-label="Ações"] { display: flex; align-items: center; gap: 8px; }
+  .l4-admin .admin-order-view-action { min-height: 44px; padding-inline: 12px; }
+  .l4-admin .admin-order-row-menu { width: 44px; height: 44px; flex-basis: 44px; }
   .l4-admin .dashboard-orderItemButton { grid-template-columns: minmax(0,1fr); gap: 8px !important; }
   .l4-admin .dashboard-order-side { grid-template-columns: minmax(0,1fr) auto; justify-items: start; }
 }
