@@ -2,6 +2,8 @@ import { Request, Router } from "express";
 import multer from "multer";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
+import { lstat, readFile } from "node:fs/promises";
 import sharp from "sharp";
 import { storagePut } from "../storage";
 import { AuthenticatedRequest, requireAdminUser } from "../_core/httpAuth";
@@ -9,6 +11,7 @@ import { buildApiErrorResponse } from "../_core/appErrors";
 import { securityLog } from "../_core/security";
 import { ENV } from "../_core/env";
 import { getProductImageStorageDirectory, writeProductImageBatch } from "../productImageStorage";
+import { removeProductImageBackground } from "../productBackgroundRemoval";
 
 const router = Router();
 const MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024;
@@ -79,6 +82,13 @@ function solveLinearSystem(matrix: number[][], vector: number[]) {
 }
 
 async function normalizeProductImage(buffer: Buffer, removeNeutralBackground: boolean) {
+  if (removeNeutralBackground) {
+    const segmented = await removeProductImageBackground(buffer);
+    if (segmented.status !== "preserved") {
+      return { buffer: segmented.buffer, backgroundProcessing: segmented.status };
+    }
+  }
+
   const normalized = sharp(buffer, { animated: false })
     .rotate()
     .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
@@ -239,6 +249,70 @@ async function normalizeProductImage(buffer: Buffer, removeNeutralBackground: bo
   return { buffer: await sharp(data, { raw: info }).png().toBuffer(), backgroundProcessing: "removed" as const };
 }
 
+const SOURCE_FILE_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:jpe?g|png|webp|gif)$/i;
+const VARIANT_FILE_PATTERN = /^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:-(?:thumb|thumbnail|detail|banner))?\.webp$/i;
+
+async function resolveProductImageSource(directory: string, imageUrl: unknown) {
+  if (typeof imageUrl !== "string" || imageUrl.length > 2048) return null;
+  let filename: string;
+  try {
+    const pathname = decodeURIComponent(new URL(imageUrl, "https://local.invalid").pathname);
+    if (!pathname.startsWith("/uploads/") || pathname.split("/").length !== 3) return null;
+    filename = path.posix.basename(pathname);
+  } catch {
+    return null;
+  }
+
+  if (SOURCE_FILE_PATTERN.test(filename)) {
+    const sourcePath = path.join(directory, filename);
+    try {
+      const stat = await lstat(sourcePath);
+      return stat.isFile() && !stat.isSymbolicLink() ? { filename, buffer: await readFile(sourcePath) } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  const match = filename.match(VARIANT_FILE_PATTERN);
+  if (!match) return null;
+  const [, imageId] = match;
+  let sourceFilename: string | null = null;
+  const manifestPath = path.join(directory, `${imageId}.source.json`);
+  try {
+    const parsed = JSON.parse(await readFile(manifestPath, "utf8")) as { sourceFilename?: unknown };
+    if (typeof parsed.sourceFilename === "string" && SOURCE_FILE_PATTERN.test(parsed.sourceFilename)) {
+      sourceFilename = parsed.sourceFilename;
+    }
+  } catch {
+    // Older uploads have no manifest; the original UUID file remains the fallback.
+  }
+
+  if (!sourceFilename) {
+    const candidates = [".jpg", ".jpeg", ".png", ".webp", ".gif"].map(extension => `${imageId}${extension}`);
+    for (const candidate of candidates) {
+      try {
+        const stat = await lstat(path.join(directory, candidate));
+        if (stat.isFile() && !stat.isSymbolicLink()) {
+          sourceFilename = candidate;
+          break;
+        }
+      } catch {
+        // Keep checking only the fixed, allowlisted source extensions.
+      }
+    }
+  }
+  if (!sourceFilename) return null;
+
+  try {
+    const sourcePath = path.join(directory, sourceFilename);
+    const stat = await lstat(sourcePath);
+    if (!stat.isFile() || stat.isSymbolicLink()) return null;
+    return { filename: sourceFilename, buffer: await readFile(sourcePath) };
+  } catch {
+    return null;
+  }
+}
+
 async function buildProductImageVariantsWithStatus(buffer: Buffer, options: ProductImageVariantOptions = {}) {
   const normalized = await normalizeProductImage(buffer, Boolean(options.removeNeutralBackground));
   const entries = await Promise.all(
@@ -339,11 +413,15 @@ router.post("/", requireAdminUser, async (req, res) => {
         let variantBuffers: Record<keyof typeof PRODUCT_IMAGE_VARIANTS, Buffer>;
         let backgroundProcessing: ProductImageBackgroundProcessing;
         try {
+          const productUpload = req.body?.purpose !== "promotion";
+          const removeBackground = productUpload && req.body?.backgroundMode !== "preserve";
           const processed = await buildProductImageVariantsWithStatus(buffer, {
-            removeNeutralBackground: req.body?.purpose !== "promotion",
+            removeNeutralBackground: removeBackground,
           });
           variantBuffers = processed.variants;
-          backgroundProcessing = processed.backgroundProcessing;
+          backgroundProcessing = !removeBackground && productUpload
+            ? "preserved"
+            : processed.backgroundProcessing;
         } catch {
           securityLog("warn", "upload.image_processing_failed", {
             userId: user.id,
@@ -514,6 +592,109 @@ router.post("/", requireAdminUser, async (req, res) => {
       status: 401,
       code: "AUTH_REQUIRED",
       message: "Faça login para continuar.",
+    }));
+  }
+});
+
+router.post("/reprocess", requireAdminUser, async (req, res) => {
+  const authReq = req as AuthenticatedRequest;
+  const user = authReq.authUser;
+  if (!user) {
+    res.status(401).json(buildApiErrorResponse({ status: 401, code: "AUTH_REQUIRED", message: "Faça login para continuar." }));
+    return;
+  }
+
+  const mode = req.body?.mode;
+  if (mode !== "remove" && mode !== "preserve") {
+    res.status(400).json(buildApiErrorResponse({
+      status: 400,
+      code: "INVALID_BACKGROUND_MODE",
+      message: "Escolha remover o fundo ou preservar o original.",
+    }));
+    return;
+  }
+
+  const uploadsDirectory = getProductImageStorageDirectory({
+    isProduction: ENV.isProduction,
+    cwd: process.cwd(),
+    volumeMountPath: process.env.RAILWAY_VOLUME_MOUNT_PATH,
+  });
+  if (!uploadsDirectory) {
+    res.status(503).json(buildApiErrorResponse({
+      status: 503,
+      code: "PERSISTENT_STORAGE_UNAVAILABLE",
+      message: "O armazenamento persistente de imagens está indisponível.",
+    }));
+    return;
+  }
+
+  try {
+    if (ENV.isProduction) {
+      const stat = await lstat(uploadsDirectory);
+      const mounts = await readFile("/proc/self/mountinfo", "utf8");
+      if (!stat.isDirectory() || stat.isSymbolicLink() || !mounts.split("\n").some(line => line.split(" ")[4] === path.resolve(uploadsDirectory))) {
+        throw new Error("volume_not_mounted");
+      }
+    }
+    const source = await resolveProductImageSource(uploadsDirectory, req.body?.imageUrl);
+    if (!source) {
+      res.status(404).json(buildApiErrorResponse({
+        status: 404,
+        code: "IMAGE_SOURCE_UNAVAILABLE",
+        message: "O arquivo original desta imagem não está disponível para reprocessamento. Envie o original novamente.",
+      }));
+      return;
+    }
+
+    const processed = await buildProductImageVariantsWithStatus(source.buffer, {
+      removeNeutralBackground: mode === "remove",
+    });
+    const imageId = randomUUID();
+    const variantFiles = {
+      thumbnail: `${imageId}-${PRODUCT_IMAGE_VARIANTS.thumbnail.suffix}.webp`,
+      detail: `${imageId}-${PRODUCT_IMAGE_VARIANTS.detail.suffix}.webp`,
+      banner: `${imageId}-${PRODUCT_IMAGE_VARIANTS.banner.suffix}.webp`,
+    } as const;
+    const sourceManifest = `${imageId}.source.json`;
+    const manifest = Buffer.from(JSON.stringify({
+      version: 1,
+      sourceFilename: source.filename,
+      sourceSha256: createHash("sha256").update(source.buffer).digest("hex"),
+      backgroundMode: mode,
+    }));
+    const saved = await writeProductImageBatch(uploadsDirectory, [
+      { filename: variantFiles.thumbnail, buffer: processed.variants.thumbnail },
+      { filename: variantFiles.detail, buffer: processed.variants.detail },
+      { filename: variantFiles.banner, buffer: processed.variants.banner },
+      { filename: sourceManifest, buffer: manifest },
+    ], { requireExistingDirectory: ENV.isProduction });
+    const urls = Object.fromEntries(saved.map(file => [path.basename(file.filename), buildAbsoluteUploadUrl(req, file.relativeUrl)]));
+    const status = mode === "preserve" ? "preserved" : processed.backgroundProcessing;
+    securityLog("info", "upload.image_reprocessed", {
+      userId: user.id,
+      requestIp: req.ip || "unknown",
+      mode,
+      backgroundProcessing: status,
+      sourceSha256: createHash("sha256").update(source.buffer).digest("hex"),
+    });
+    res.json({
+      success: true,
+      originalUrl: buildAbsoluteUploadUrl(req, `/uploads/${source.filename}`),
+      thumbnailUrl: urls[variantFiles.thumbnail],
+      detailUrl: urls[variantFiles.detail],
+      bannerUrl: urls[variantFiles.banner],
+      backgroundProcessing: status,
+    });
+  } catch {
+    securityLog("error", "upload.image_reprocess_failed", {
+      userId: user.id,
+      requestIp: req.ip || "unknown",
+      reason: ENV.isProduction ? "persistent_storage_or_processing_failed" : "processing_failed",
+    });
+    res.status(503).json(buildApiErrorResponse({
+      status: 503,
+      code: "IMAGE_REPROCESS_FAILED",
+      message: "Não foi possível reprocessar esta imagem. O original foi preservado; tente novamente.",
     }));
   }
 });
