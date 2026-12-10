@@ -37,7 +37,7 @@ export const exclusiveDropsRouter = router({
     .input(z.object({ productId: z.number().int().positive() }).strict())
     .query(({ ctx, input }) => run(async () => {
       const product = await getProductByIdWithDetails(input.productId);
-      if (!product || isPublicProductUnavailable(product.name, product.variants)) {
+      if (!product || isPublicProductUnavailable(product.name, product.variants, product.id)) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Produto não encontrado." });
       }
       return (await store()).productDrop(input.productId, ctx.user?.id ?? null);

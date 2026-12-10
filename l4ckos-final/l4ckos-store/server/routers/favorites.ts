@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { router, protectedProcedure } from "../_core/trpc";
 import { getFavorites, addFavorite, removeFavorite, getProductByIdWithDetails } from "../db";
-import { isPublicProductUnavailable } from "../database/publicPurchasePolicy";
+import { isCommercialCatalogProduct, isPublicProductUnavailable } from "../database/publicPurchasePolicy";
 import { TRPCError } from "@trpc/server";
 
 export const favoritesRouter = router({
@@ -11,7 +11,7 @@ export const favoritesRouter = router({
     const enrichedFavorites = await Promise.all(
       favorites.map(async fav => {
         const product = await getProductByIdWithDetails(fav.productId);
-        if (!product || isPublicProductUnavailable(product.name, product.variants)) return null;
+        if (!product || !isCommercialCatalogProduct(product.id) || isPublicProductUnavailable(product.name, product.variants, product.id)) return null;
         const { variants: _variants, images: _images, productionBatch: _batch, ...publicProduct } = product;
         return {
           ...fav,
@@ -27,7 +27,7 @@ export const favoritesRouter = router({
     .input(z.number().int().positive())
     .mutation(async ({ input, ctx }) => {
       const product = await getProductByIdWithDetails(input);
-      if (!product || isPublicProductUnavailable(product.name, product.variants)) {
+      if (!product || !isCommercialCatalogProduct(product.id) || isPublicProductUnavailable(product.name, product.variants, product.id)) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Produto não encontrado." });
       }
       await addFavorite(ctx.user.id, input);
@@ -45,7 +45,7 @@ export const favoritesRouter = router({
     .input(z.number().int().positive())
     .query(async ({ input, ctx }) => {
       const product = await getProductByIdWithDetails(input);
-      if (!product || isPublicProductUnavailable(product.name, product.variants)) return false;
+      if (!product || !isCommercialCatalogProduct(product.id) || isPublicProductUnavailable(product.name, product.variants, product.id)) return false;
       const favorites = await getFavorites(ctx.user.id);
       const isFav = favorites.some(fav => fav.productId === input);
       return isFav;

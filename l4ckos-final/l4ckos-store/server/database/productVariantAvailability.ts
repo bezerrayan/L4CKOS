@@ -27,7 +27,7 @@ export function getSellableVariantIds(
   variants: VariantAvailabilityInput[],
   reservedByVariant: ReadonlyMap<number, number>,
 ) {
-  if (!variants.length || isRestrictedPublicPurchase(product.name) || isStagingQaCatalogProduct(product.name, variants)) return [];
+  if (!variants.length || isRestrictedPublicPurchase(product.name, undefined, false, product.id) || isStagingQaCatalogProduct(product.name, variants)) return [];
 
   const skuCounts = new Map<string, number>();
   for (const variant of variants) {
