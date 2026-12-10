@@ -55,7 +55,7 @@ import {confirmSelectedCheckoutStock} from './payments/selectedCheckoutStock';
 import { enqueueOrderCancelledInTransaction } from "./payments/notificationOutboxQueue";
 import {assertSelectedLedgerBinding,selectiveOrderAllowed} from './payments/stagingCheckoutAdmission';
 import { aggregateSalesReport } from "./reports/salesReport";
-import { isPublicProductUnavailable, isRestrictedPublicPurchase, isStagingQaCatalogProduct } from "./database/publicPurchasePolicy";
+import { isCommercialCatalogProduct, isPublicProductUnavailable, isRestrictedPublicPurchase, isStagingQaCatalogProduct } from "./database/publicPurchasePolicy";
 import { getSellableVariantIds } from "./database/productVariantAvailability";
 import { buildManagerSyncSnapshot, saoPauloMidnightUtc, type ManagerSyncIdentity } from "./services/managerSyncSnapshot";
 import { filterEligibleMarketingEmails } from "./admin/audiencePolicy";
@@ -67,8 +67,9 @@ export function projectPublicProductAvailability(
   productName: string,
   variants: readonly { sku?: string | null }[],
   sellableVariantIds: readonly number[],
+  productId?: number,
 ) {
-  const restricted = isPublicProductUnavailable(productName, [...variants]);
+  const restricted = isPublicProductUnavailable(productName, [...variants], productId);
   return {
     hasVariants: variants.length > 0,
     hasSellableVariants: !restricted && sellableVariantIds.length > 0,
@@ -828,7 +829,7 @@ export async function getProducts() {
     ...product,
     hasVariants: false,
     hasSellableVariants: false,
-    publicPurchaseAllowed: !isPublicProductUnavailable(product.name),
+    publicPurchaseAllowed: !isPublicProductUnavailable(product.name, undefined, product.id),
   }));
   const reservations = await db.select({
     variantId: stockReservations.variantId,
@@ -847,6 +848,7 @@ export async function getProducts() {
       product.name,
       variants,
       getSellableVariantIds(product, variants, reserved),
+      product.id,
     );
     return { ...product, ...availability };
   }).filter(product => !isStagingQaCatalogProduct(product.name));
@@ -1697,7 +1699,7 @@ export async function reserveStockForOrder(input: {
       if (!Number.isSafeInteger(item.quantity) || item.quantity <= 0) throw new Error("Invalid reservation quantity.");
       const [product] = await tx.select().from(products).where(eq(products.id, item.productId)).for("update");
       if (!product) throw new Error(`Produto ${item.productId} nao encontrado.`);
-      if (isPublicProductUnavailable(product.name)) throw new Error("Product requires server-side purchase authorization.");
+      if (isPublicProductUnavailable(product.name, undefined, product.id)) throw new Error("Product requires server-side purchase authorization.");
       if (product.salesMode === "PREORDER") throw new Error("Preorder items do not reserve physical stock.");
       if (item.orderItemId === undefined) throw new Error("Stock reservation requires its order item.");
       const [orderItem] = await tx.select().from(orderItems).where(and(
@@ -1708,7 +1710,7 @@ export async function reserveStockForOrder(input: {
         throw new Error("Stock reservation does not match its order item.");
       }
       const variants = await tx.select().from(productVariants).where(eq(productVariants.productId, item.productId)).orderBy(productVariants.id).for("update");
-      if (isPublicProductUnavailable(product.name, variants)) throw new Error("Product requires server-side purchase authorization.");
+      if (isPublicProductUnavailable(product.name, variants, product.id)) throw new Error("Product requires server-side purchase authorization.");
       // Single writer per inventory: a product with an active STOCK V1 variant reserves ONLY through the STOCK checkout,
       // so the legacy per-order reservation can never oversell the same variant concurrently.
       if (variants.some(row => Number(row.isActive) === 1)) {
@@ -1723,7 +1725,7 @@ export async function reserveStockForOrder(input: {
         const size = normalizeVariantLabel(String(variant.size ?? ""));
         if (Number(variant.isActive) !== 1 || !color || !size || !variant.sku?.trim() ||
           !variant.optionKey || variant.optionKey !== createVariantOptionKey(color, size) ||
-          isRestrictedPublicPurchase(product.name, variant.sku)) throw new Error("Variant is not available for public reservation.");
+          isRestrictedPublicPurchase(product.name, variant.sku, false, product.id)) throw new Error("Variant is not available for public reservation.");
         if (orderItem.variantId !== variant.id) {
           throw new Error("Variant reservation does not match its order item.");
         }
@@ -1827,8 +1829,8 @@ export async function isLegacyCheckoutOrderRestricted(orderId: number): Promise<
     ];
     const skus = [...variantRows.filter(variant => variant.productId === product.id).map(variant => variant.sku), ...snapshots];
     const variants = skus.map(sku => ({ sku }));
-    return isPublicProductUnavailable(product.name, variants) ||
-      lines.some(line => line.productId === product.id && isPublicProductUnavailable(line.productName, variants));
+    return isPublicProductUnavailable(product.name, variants, product.id) ||
+      lines.some(line => line.productId === product.id && isPublicProductUnavailable(line.productName, variants, line.productId));
   });
 }
 
@@ -1854,13 +1856,13 @@ export async function reserveExternalCheckoutCreation(orderId: number, userId: n
         matching[0].status !== "active" || matching[0].expiresAt <= now) {
         throw new Error("Legacy checkout reservation is absent, expired, or inconsistent.");
       }
-      const [product] = await tx.select({ name: products.name }).from(products).where(eq(products.id, item.productId)).for("update");
+      const [product] = await tx.select({ id: products.id, name: products.name }).from(products).where(eq(products.id, item.productId)).for("update");
       if (!product) throw new Error("Product is not available for legacy checkout.");
       const variants = await tx.select().from(productVariants).where(eq(productVariants.productId, item.productId)).orderBy(productVariants.id).for("update");
       // Repeat the exclusivity policy under the product/variant locks, over every persisted SKU (active or not).
       const persistedSkus = [item.sku, item.skuSnapshot, ...variants.map(variant => variant.sku)];
       const persistedVariants = persistedSkus.map(sku => ({ sku }));
-      if (isPublicProductUnavailable(product.name, persistedVariants) || isPublicProductUnavailable(item.productName, persistedVariants)) {
+      if (isPublicProductUnavailable(product.name, persistedVariants, product.id) || isPublicProductUnavailable(item.productName, persistedVariants, item.productId)) {
         throw new LegacyCheckoutProductRestrictedError();
       }
       if (variants.length && item.variantId === null) throw new Error("Legacy checkout variant identity is missing.");
@@ -3209,7 +3211,7 @@ export async function getPublicProductVariants(productId: number) {
   const product = await getProductByIdWithDetails(productId);
   if (!product) return { product: null, hasVariants: false, variants: [] as Array<{ variantId: number; color: string; size: string; price: number; availableUnits: number | null }> };
   const sourceVariants = product.variants ?? [];
-  if (isPublicProductUnavailable(product.name, sourceVariants)) {
+  if (!isCommercialCatalogProduct(product.id) || isPublicProductUnavailable(product.name, sourceVariants, product.id)) {
     return { product: null, hasVariants: false, variants: [] };
   }
   if (sourceVariants.length === 0) return { product, hasVariants: false, variants: [] };

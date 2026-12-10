@@ -401,7 +401,7 @@ export async function createCheckoutHandler(req: Request, res: Response) {
     // Whole-product exclusivity: name or ANY persisted SKU (active or not), not only the purchased line. If the policy
     // cannot be evaluated this throws and the generic catch below fails closed, before any provider call.
     if (
-      orderItems.some(item => isRestrictedPublicPurchase(item.productName, item.sku)) ||
+      orderItems.some(item => isRestrictedPublicPurchase(item.productName, item.sku, false, item.productId)) ||
       await isLegacyCheckoutOrderRestricted(order.id)
     ) {
       sendControllerError(res, 403, "CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION", "Este produto exige autorização para compra.");

@@ -219,7 +219,7 @@ async function assertPublicPurchaseAllowed(tx: StockCheckoutTransaction, product
   for (const productId of ids) {
     const product = byId.get(productId);
     if (!product) fail("CHECKOUT_VARIANT_NOT_FOUND");
-    if (isPublicProductUnavailable(product.name, product.skus.map(sku => ({ sku })))) fail("CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION");
+    if (isPublicProductUnavailable(product.name, product.skus.map(sku => ({ sku })), product.productId)) fail("CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION");
   }
 }
 /** Cart facts bound into a freight quote: server-loaded variants, unit prices and aggregated quantities. */

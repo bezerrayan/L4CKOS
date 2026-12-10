@@ -49,7 +49,7 @@ export type CheckoutVariantRow = {
 };
 export function resolveCheckoutVariant(item: CheckoutItem, productId: number, productName: string, variants: CheckoutVariantRow[]) {
   const productVariants = variants.filter(variant => Number(variant.productId) === productId);
-  if (isPublicProductUnavailable(productName, productVariants)) fail("CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION");
+  if (isPublicProductUnavailable(productName, productVariants, productId)) fail("CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION");
   let variant = item.variantId === undefined ? null : variants.find(candidate => Number(candidate.id) === item.variantId) ?? null;
   if (productVariants.length > 0 && item.variantId === undefined) fail("CHECKOUT_VARIANT_REQUIRED");
   if (item.variantId !== undefined && !variant) fail("CHECKOUT_VARIANT_NOT_FOUND");
@@ -83,7 +83,7 @@ async function assertCurrentCheckoutProductsAuthorized(c: Connection, items: Che
   }
   for (const productId of productIds) {
     const variants = await rows(c, "SELECT sku FROM productVariants WHERE productId=? ORDER BY id FOR UPDATE", [productId]);
-    if (isPublicProductUnavailable(productNames.get(productId), variants.map(variant => ({ sku: variant.sku })))) {
+    if (isPublicProductUnavailable(productNames.get(productId), variants.map(variant => ({ sku: variant.sku })), productId)) {
       fail("CHECKOUT_PRODUCT_REQUIRES_AUTHORIZATION");
     }
   }
