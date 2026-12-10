@@ -19,7 +19,6 @@
 .admin-audience__table th { padding: 11px 12px; color: #858585; font-size: 10px; font-weight: 700; letter-spacing: .09em; text-align: left; text-transform: uppercase; border-bottom: 1px solid #2e2e2e; }
 .admin-audience__table td { padding: 13px 12px; border-bottom: 1px solid #242424; vertical-align: middle; }
 .admin-audience__table tr:last-child td { border-bottom: 0; }
-.admin-audience__table input[type="checkbox"] { width: 16px; height: 16px; accent-color: #dd4539; }
 .admin-audience__select-col { width: 94px; }
 .admin-audience__email { overflow-wrap: anywhere; color: #f0f0f0; }
 .admin-audience__muted { color: #777; }
@@ -38,7 +37,6 @@
 .admin-audience__products > strong { color: #eee; font-size: 13px; }
 .admin-audience__products > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .admin-audience__products label { display: inline-flex; align-items: center; gap: 7px; padding: 8px 10px; border: 1px solid #333; border-radius: 8px; color: #ddd; background: #111; }
-.admin-audience__products input { accent-color: #dd4539; }
 .admin-audience__consent-note { margin-top: 17px; padding: 11px 13px; border: 1px solid #383127; border-radius: 9px; color: #c8b69a; background: #191611; font-size: 12px; line-height: 1.5; }
 .admin-audience__send-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
 .admin-audience__recipient-count { display: grid; gap: 4px; color: #8f8f8f; font-size: 11px; }

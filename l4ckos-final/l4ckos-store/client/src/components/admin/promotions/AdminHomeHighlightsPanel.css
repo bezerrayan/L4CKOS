@@ -41,7 +41,7 @@
 .home-highlight-radio-group legend { width: 100%; margin-bottom: 8px; color: #e5e5e8; font-size: 14px; font-weight: 650; }
 .home-highlight-radio-group label { min-width: 150px; min-height: 52px; display: inline-flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid #36363b; border-radius: 4px; background: #080808; cursor: pointer; }
 .home-highlight-radio-group label.is-selected { border-color: #8a1028; background: #151012; }
-.home-highlight-radio-group input { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; accent-color: var(--highlight-red); }
+.l4-admin .home-highlight-radio-group input[type="radio"] { margin: 0; }
 .home-highlight-radio-group input:focus-visible { outline: 2px solid var(--highlight-red); outline-offset: 3px; }
 .home-highlight-radio-group label > span { display: grid; gap: 3px; }
 .home-highlight-radio-group strong { color: #f4f4f5; font-size: 14px; }

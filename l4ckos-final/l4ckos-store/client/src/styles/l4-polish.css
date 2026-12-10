@@ -48,31 +48,33 @@
 @media (max-width: 480px) { .l4-dialog-actions { flex-direction: column-reverse; } .l4-dialog-actions .l4-btn { width: 100%; } }
 
 /* ---------- custom checkbox / radio (auth + admin); still real, keyboard-operable inputs ---------- */
-.l4-auth-form input[type="checkbox"], .l4-admin .l4-admin-main input[type="checkbox"], .l4-axd input[type="checkbox"],
-.l4-auth-form input[type="radio"], .l4-admin .l4-admin-main input[type="radio"], .l4-axd input[type="radio"] {
+.l4-auth-form input[type="checkbox"], .l4-admin input[type="checkbox"], .l4-axd input[type="checkbox"],
+.l4-auth-form input[type="radio"], .l4-admin input[type="radio"], .l4-axd input[type="radio"] {
   appearance: none; -webkit-appearance: none; flex: none; display: inline-grid; place-content: center;
   width: 18px; height: 18px; min-height: 0 !important; margin: 0 8px 0 0; padding: 0 !important; vertical-align: middle;
   border: 1.5px solid #5a5a5a !important; border-radius: 3px !important; background: var(--l4-field) !important; cursor: pointer;
   transition: background-color .12s ease, border-color .12s ease;
 }
-.l4-auth-form input[type="radio"], .l4-admin .l4-admin-main input[type="radio"], .l4-axd input[type="radio"] { border-radius: 50% !important; }
-.l4-auth-form input[type="checkbox"]::after, .l4-admin .l4-admin-main input[type="checkbox"]::after, .l4-axd input[type="checkbox"]::after {
+.l4-auth-form input[type="radio"], .l4-admin input[type="radio"], .l4-axd input[type="radio"] { border-radius: 50% !important; }
+.l4-auth-form input[type="checkbox"]::after, .l4-admin input[type="checkbox"]::after, .l4-axd input[type="checkbox"]::after {
   content: ""; width: 10px; height: 10px; background: #fff; transform: scale(0); transition: transform .12s ease;
   clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0, 43% 62%);
 }
-.l4-auth-form input[type="radio"]::after, .l4-admin .l4-admin-main input[type="radio"]::after, .l4-axd input[type="radio"]::after {
+.l4-auth-form input[type="radio"]::after, .l4-admin input[type="radio"]::after, .l4-axd input[type="radio"]::after {
   content: ""; width: 8px; height: 8px; border-radius: 50%; background: #fff; transform: scale(0); transition: transform .12s ease;
 }
-.l4-auth-form input[type="checkbox"]:checked, .l4-admin .l4-admin-main input[type="checkbox"]:checked, .l4-axd input[type="checkbox"]:checked,
-.l4-auth-form input[type="radio"]:checked, .l4-admin .l4-admin-main input[type="radio"]:checked, .l4-axd input[type="radio"]:checked {
+.l4-auth-form input[type="checkbox"]:checked, .l4-admin input[type="checkbox"]:checked, .l4-axd input[type="checkbox"]:checked,
+.l4-auth-form input[type="radio"]:checked, .l4-admin input[type="radio"]:checked, .l4-axd input[type="radio"]:checked {
   background: var(--l4-red) !important; border-color: var(--l4-red) !important;
 }
-.l4-auth-form input[type="checkbox"]:checked::after, .l4-admin .l4-admin-main input[type="checkbox"]:checked::after, .l4-axd input[type="checkbox"]:checked::after,
-.l4-auth-form input[type="radio"]:checked::after, .l4-admin .l4-admin-main input[type="radio"]:checked::after, .l4-axd input[type="radio"]:checked::after { transform: scale(1); }
-.l4-auth-form input[type="checkbox"]:hover:not(:disabled), .l4-admin .l4-admin-main input[type="checkbox"]:hover:not(:disabled), .l4-axd input[type="checkbox"]:hover:not(:disabled) { border-color: #fff !important; }
-.l4-auth-form input[type="checkbox"]:focus-visible, .l4-admin .l4-admin-main input[type="checkbox"]:focus-visible, .l4-axd input[type="checkbox"]:focus-visible,
-.l4-auth-form input[type="radio"]:focus-visible, .l4-admin .l4-admin-main input[type="radio"]:focus-visible, .l4-axd input[type="radio"]:focus-visible { outline: 2px solid #fff !important; outline-offset: 2px; box-shadow: none !important; }
-.l4-auth-form input[type="checkbox"]:disabled, .l4-admin .l4-admin-main input[type="checkbox"]:disabled, .l4-axd input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
+.l4-auth-form input[type="checkbox"]:checked::after, .l4-admin input[type="checkbox"]:checked::after, .l4-axd input[type="checkbox"]:checked::after,
+.l4-auth-form input[type="radio"]:checked::after, .l4-admin input[type="radio"]:checked::after, .l4-axd input[type="radio"]:checked::after { transform: scale(1); }
+.l4-auth-form input[type="checkbox"]:hover:not(:disabled), .l4-admin input[type="checkbox"]:hover:not(:disabled), .l4-axd input[type="checkbox"]:hover:not(:disabled),
+.l4-auth-form input[type="radio"]:hover:not(:disabled), .l4-admin input[type="radio"]:hover:not(:disabled), .l4-axd input[type="radio"]:hover:not(:disabled) { border-color: #fff !important; }
+.l4-auth-form input[type="checkbox"]:focus-visible, .l4-admin input[type="checkbox"]:focus-visible, .l4-axd input[type="checkbox"]:focus-visible,
+.l4-auth-form input[type="radio"]:focus-visible, .l4-admin input[type="radio"]:focus-visible, .l4-axd input[type="radio"]:focus-visible { outline: 2px solid #fff !important; outline-offset: 2px; box-shadow: none !important; }
+.l4-auth-form input[type="checkbox"]:disabled, .l4-admin input[type="checkbox"]:disabled, .l4-axd input[type="checkbox"]:disabled,
+.l4-auth-form input[type="radio"]:disabled, .l4-admin input[type="radio"]:disabled, .l4-axd input[type="radio"]:disabled { opacity: .5; cursor: not-allowed; }
 
 /* ---------- auth screens (inline-styled pages): fields, focus, primary action, feedback ---------- */
 .l4-auth-form input:not([type="checkbox"]):not([type="radio"]) {

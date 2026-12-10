@@ -215,7 +215,7 @@
 .batches-date-trigger:focus-visible { outline: 2px solid var(--batches-red); outline-offset: 2px; }
 .batches-date-zone-note { color: #777; font-size: 11px; line-height: 1.35; }
 .batches-date-popover,
-.batches-time-popover { z-index: 100; width: min(340px, calc(100vw - 24px)); padding: 12px; border: 1px solid #343434; border-radius: 4px; background: #101010; color: #eee; box-shadow: 0 12px 32px rgb(0 0 0 / 55%); }
+.batches-time-popover { z-index: var(--l4-layer-floating); width: min(340px, calc(100vw - 24px)); padding: 12px; border: 1px solid #343434; border-radius: 4px; background: #101010; color: #eee; box-shadow: 0 12px 32px rgb(0 0 0 / 55%); }
 .batches-date-popover { width: min(340px, calc(100vw - 24px)); }
 .batches-time-popover { width: min(310px, calc(100vw - 24px)); }
 .batches-popover-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 2px 4px 7px; border-bottom: 1px solid #292929; }

@@ -8,7 +8,7 @@
 .l4-admin .l4-admin-sidebar {
   position: fixed;
   inset: 0 auto 0 0;
-  z-index: 100;
+  z-index: var(--l4-layer-nav-drawer);
   display: flex;
   width: 252px;
   height: 100vh;
@@ -66,7 +66,7 @@
 .l4-admin .admin-order-view-action:hover { border-color: #777; background: #1b1b1b; }
 .l4-admin .admin-order-row-menu { display: inline-grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid #383838; border-radius: 3px; background: #111; color: #ddd; cursor: pointer; }
 .l4-admin .admin-order-row-menu:hover { border-color: var(--admin-red); color: #fff; }
-.admin-order-actions-menu { z-index: 1600 !important; min-width: 190px; border-color: #383838 !important; background: #111 !important; color: #eee !important; }
+.admin-order-actions-menu { min-width: 190px; border-color: #383838; background: #111; color: #eee; }
 .l4-admin .admin-order-detail-page { display: grid; width: 100%; min-width: 0; max-width: none; gap: 20px; }
 .l4-admin .admin-order-detail-toolbar { display: flex; min-width: 0; align-items: end; justify-content: space-between; gap: 18px; padding-bottom: 16px; border-bottom: 1px solid var(--admin-line); }
 .l4-admin .admin-order-detail-title { display: grid; gap: 9px; min-width: 0; }
@@ -93,7 +93,7 @@
 }
 @media (max-width: 1100px) {
   .l4-admin .l4-admin-layout { display: block; }
-  .l4-admin .l4-admin-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 1001; width: min(300px,calc(100vw - 48px)); height: 100vh; height: 100dvh; padding: 22px 14px 16px; transform: translateX(-105%); transition: transform .2s ease; }
+  .l4-admin .l4-admin-sidebar { position: fixed; inset: 0 auto 0 0; z-index: var(--l4-layer-nav-drawer); width: min(300px,calc(100vw - 48px)); height: 100vh; height: 100dvh; padding: 22px 14px 16px; transform: translateX(-105%); transition: transform .2s ease; }
   .l4-admin .l4-admin-sidebar.is-open { transform: translateX(0); }
   .l4-admin .l4-admin-main { padding-left: 0; }
   .l4-admin .admin-order-detail-toolbar { align-items: stretch; flex-direction: column; }
@@ -173,7 +173,7 @@
 /* Portal the logistics submenu so horizontally scrolling tables cannot clip it. */
 .admin-order-actions-menu,
 .admin-order-logistics-submenu {
-  z-index: 1600 !important;
+  z-index: var(--l4-layer-floating);
   max-height: min(70vh, var(--radix-dropdown-menu-content-available-height)) !important;
   overflow-x: hidden !important;
   overflow-y: auto !important;

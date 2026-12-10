@@ -148,7 +148,6 @@ export default function Modal({
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 1000,
   };
 
   const modalStyles: CSSProperties = {
@@ -188,7 +187,7 @@ export default function Modal({
   };
 
   return (
-    <div style={overlayStyles} onClick={onClose}>
+    <div className="l4-generic-modal-backdrop" style={overlayStyles} onClick={onClose}>
       <div
         style={modalStyles}
         onClick={(e) => e.stopPropagation()}

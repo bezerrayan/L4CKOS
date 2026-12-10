@@ -18,7 +18,7 @@
 .admin-report-date-trigger { display: flex; width: 100%; min-height: 40px; align-items: center; justify-content: space-between; gap: 10px; padding: 0 11px; border: 1px solid #383838; border-radius: 3px; background: #080808; color: #eee; cursor: pointer; text-align: left; }
 .admin-report-date-trigger:hover,.admin-reports button:hover:not(:disabled) { border-color: #666; }
 .admin-reports-date-range > span { padding-bottom: 10px; color: #888; }
-.admin-report-calendar { z-index: 1300 !important; width: min(304px, calc(100vw - 24px)) !important; padding: 12px !important; border: 1px solid #393939 !important; border-radius: 4px !important; background: #101010 !important; color: #eee !important; box-shadow: none !important; }
+.admin-report-calendar { z-index: var(--l4-layer-floating); width: min(304px, calc(100vw - 24px)); padding: 12px; border: 1px solid #393939; border-radius: 4px; background: #101010; color: #eee; box-shadow: none; }
 .admin-report-calendar-heading { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 8px; }
 .admin-report-calendar-heading strong { color: #eee; font-size: 14px; text-transform: capitalize; }
 .admin-report-calendar-heading button { display: inline-grid; width: 32px; height: 32px; place-items: center; border: 1px solid #383838; border-radius: 3px; background: #151515; color: #ddd; cursor: pointer; }

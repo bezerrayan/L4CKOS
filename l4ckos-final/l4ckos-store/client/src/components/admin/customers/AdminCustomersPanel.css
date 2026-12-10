@@ -91,8 +91,8 @@
 .admin-customers__empty { padding: 28px 0 !important; color: #aaa !important; text-align: center; }
 .admin-customers__visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 
-body:has(.admin-customers__dialog) [data-slot="dialog-overlay"] { z-index: 1200; background: rgb(0 0 0 / 66%); }
-.admin-customers__dialog { position: fixed !important; top: 0 !important; right: 0 !important; bottom: 0 !important; left: auto !important; z-index: 1201 !important; display: flex !important; width: min(480px, 100vw) !important; max-width: none !important; height: 100vh !important; height: 100dvh !important; max-height: 100vh !important; max-height: 100dvh !important; flex-direction: column !important; gap: 0 !important; padding: 0 !important; transform: none !important; translate: none !important; border: 0 !important; border-left: 1px solid #303030 !important; border-radius: 0 !important; outline: 0; background: #101010 !important; color: #ededed !important; box-shadow: none !important; }
+body:has(.admin-customers__dialog) [data-slot="dialog-overlay"] { z-index: var(--l4-layer-detail-backdrop); background: rgb(0 0 0 / 66%); }
+.admin-customers__dialog { position: fixed !important; top: 0 !important; right: 0 !important; bottom: 0 !important; left: auto !important; z-index: var(--l4-layer-detail-panel) !important; display: flex !important; width: min(480px, 100vw) !important; max-width: none !important; height: 100vh !important; height: 100dvh !important; max-height: 100vh !important; max-height: 100dvh !important; flex-direction: column !important; gap: 0 !important; padding: 0 !important; transform: none !important; translate: none !important; border: 0 !important; border-left: 1px solid #303030 !important; border-radius: 0 !important; outline: 0; background: #101010 !important; color: #ededed !important; box-shadow: none !important; }
 .admin-customers__dialog-header { display: flex; min-height: 96px; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 22px; border-bottom: 1px solid #303030; }
 .admin-customers__dialog-header > div > span { color: var(--customer-red); font-size: 11px; font-weight: 700; letter-spacing: .12em; }
 .admin-customers__dialog-header h2 { margin: 5px 0 0; color: #f4f4f4; font-size: 22px; line-height: 1.2; }
@@ -115,8 +115,8 @@ body:has(.admin-customers__dialog) [data-slot="dialog-overlay"] { z-index: 1200;
 .admin-customers__account-action button:hover:not(:disabled) { border-color: #8a3c48; }
 .admin-customers__account-action button:disabled { opacity: .55; cursor: wait; }
 
-body:has(.admin-confirm-dialog) [data-slot="alert-dialog-overlay"] { z-index: 1500; background: rgb(0 0 0 / 72%); }
-.admin-confirm-dialog { z-index: 1501 !important; width: min(440px, calc(100vw - 28px)) !important; gap: 15px !important; padding: 22px !important; border: 1px solid #353535 !important; border-radius: 3px !important; background: #101010 !important; color: #eee !important; box-shadow: none !important; }
+body:has(.admin-confirm-dialog) [data-slot="alert-dialog-overlay"] { z-index: var(--l4-layer-alert-backdrop); background: rgb(0 0 0 / 72%); }
+.admin-confirm-dialog { z-index: var(--l4-layer-alert) !important; width: min(440px, calc(100vw - 28px)) !important; gap: 15px !important; padding: 22px !important; border: 1px solid #353535 !important; border-radius: 3px !important; background: #101010 !important; color: #eee !important; box-shadow: none !important; }
 .admin-confirm-dialog [data-slot="alert-dialog-title"] { color: #f3f3f3; font-size: 19px; line-height: 1.25; }
 .admin-confirm-dialog [data-slot="alert-dialog-description"] { color: #aaa; font-size: 14px; line-height: 1.5; }
 .admin-confirm-dialog__error { margin: 0; color: #e9a2ae; font-size: 13px; }

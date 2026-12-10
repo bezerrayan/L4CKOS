@@ -92,7 +92,7 @@
 .products-form-footer > span { color: #929292; font-size: 12px; }
 .products-form-footer > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .products-form-footer .products-primary, .products-form-footer .products-secondary { min-height: 40px; font-size: 13px; }
-.products-toast { position: fixed; right: 24px; bottom: 24px; z-index: 1200; padding: 12px 16px; border: 1px solid #383838; background: #151515; color: #eee; font-size: 14px; }
+.products-toast { position: fixed; right: 24px; bottom: 24px; z-index: var(--l4-layer-toast); padding: 12px 16px; border: 1px solid #383838; background: #151515; color: #eee; font-size: 14px; }
 
 /* Stage 2: compact catalog filters and safe, memory-only quick editing. */
 .l4-products-preview .products-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 22px; }
@@ -138,7 +138,7 @@
 .products-radix-field { align-content: start; }
 .products-radix-field > span { color: #bbb; font-size: 13px; }
 .products-radix-field .orders-select-trigger { min-height: 44px; height: 44px; padding: 8px 11px; border-radius: 3px; font-size: 14px; }
-.products-radix-field .orders-select-content { z-index: 1500 !important; }
+.products-radix-field .orders-select-content { z-index: var(--l4-layer-floating); }
 .products-radix-field .orders-select-content .orders-select-item { min-height: 40px; font-size: 14px; }
 .products-form-section .products-suggestions { align-self: end; min-height: 44px; align-content: center; }
 .products-form-section .products-suggestions button[aria-pressed="true"] { border-color: #e8002a; color: #fff; }
