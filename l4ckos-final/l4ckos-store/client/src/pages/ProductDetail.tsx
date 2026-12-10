@@ -18,7 +18,7 @@ import ExclusiveAccessPanel, { ExclusiveUnlockedNotice } from "../components/exc
 import { canPurchaseExclusive } from "../../../shared/exclusiveDropsV1";
 import camisaFallback from "../images/camisa.png";
 import { getCategoryLabel } from "../lib/productCategories";
-import { resolveCatalogImageUrl, retryImageWithVersion } from "../lib/images";
+import { resolveCatalogImageUrl } from "../lib/images";
 import { apiUrl } from "../const";
 import { csrfFetch } from "../lib/csrf";
 import { trackStoreEvent } from "../lib/analytics";
@@ -34,9 +34,12 @@ import { DEFAULT_COLORS, DEFAULT_SIZES } from "@shared/catalogOptions";
 import { sortSizeLabels } from "../lib/sizeOrder";
 import { formatStorefrontPrice } from "../utils/storefrontPrice";
 import { formatCep, isCompleteCep, sanitizeCep, sortShippingOptionsByPrice } from "../lib/shippingQuote";
+import { selectProductColorGallery } from "../../../shared/catalogImages";
 const COLOR_HEX_BY_NAME: Record<string, string> = {
   preto: "#1a1a1a",
+  preta: "#1a1a1a",
   branco: "#ffffff",
+  branca: "#ffffff",
   azul: "#1e40af",
   "azul-marinho": "#07112f",
   vermelho: "#dc2626",
@@ -85,15 +88,6 @@ function parseJsonList(raw: unknown): string[] {
   }
 }
 
-function normalizeColorToken(value: string | null | undefined) {
-  return String(value ?? "")
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\s+/g, "-");
-}
-
 export default function ProductDetail() {
   const isMobile = useIsMobile();
   const { id } = useParams<{ id: string }>();
@@ -108,6 +102,8 @@ export default function ProductDetail() {
   const [quantity, setQuantity] = useState(1);
   const [showSelectionWarning, setShowSelectionWarning] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [showImageZoom, setShowImageZoom] = useState(false);
+  const [brokenImageUrls, setBrokenImageUrls] = useState<Set<string>>(() => new Set());
   const [cep, setCep] = useState("");
   const [shippingOptions, setShippingOptions] = useState<ShippingOption[]>([]);
   const [shippingError, setShippingError] = useState("");
@@ -150,6 +146,9 @@ export default function ProductDetail() {
   const dropView = dropQuery.data;
   const product = productQuery.data
     ? {
+        imageReference: ((productQuery.data as any).imageDetailUrl || productQuery.data.imageUrl)
+          ? resolveCatalogImageUrl((productQuery.data as any).imageDetailUrl || productQuery.data.imageUrl)
+          : null,
         id: productQuery.data.id,
         name: productQuery.data.name,
         salesMode: productQuery.data.salesMode,
@@ -169,9 +168,11 @@ export default function ProductDetail() {
         images:
           Array.isArray((productQuery.data as any).images) && (productQuery.data as any).images.length > 0
             ? ((productQuery.data as any).images as Array<any>).map((img) => ({
-                imageUrl: resolveProductImageUrl(typeof img === "string" ? img : img?.imageDetailUrl || img?.imageUrl),
-                imageThumbnailUrl: resolveProductImageUrl(typeof img === "string" ? img : img?.imageThumbnailUrl || img?.imageUrl),
+                imageUrl: resolveCatalogImageUrl(typeof img === "string" ? img : img?.imageDetailUrl || img?.imageUrl),
+                imageThumbnailUrl: resolveCatalogImageUrl(typeof img === "string" ? img : img?.imageThumbnailUrl || img?.imageUrl),
+                imageDetailUrl: resolveCatalogImageUrl(typeof img === "string" ? img : img?.imageDetailUrl || img?.imageUrl),
                 color: typeof img === "string" ? null : String(img?.color ?? "").trim() || null,
+                alt: typeof img === "string" ? null : String(img?.alt ?? "").trim() || null,
               }))
             : [],
       }
@@ -190,8 +191,10 @@ export default function ProductDetail() {
 
   useEffect(() => {
     if (!product) return;
-    setSelectedImage(product.image);
-  }, [product?.id, product?.image]);
+    setSelectedImage(null);
+    setShowImageZoom(false);
+    setBrokenImageUrls(new Set());
+  }, [product?.id, product?.imageReference]);
 
   useEffect(() => {
     if (product) trackStoreEvent("product_viewed", { product_id: product.id, category: product.category || null });
@@ -204,7 +207,7 @@ export default function ProductDetail() {
         : Array.from(
             new Map(
               [
-                { imageUrl: product.image, color: null },
+                ...(product.imageReference ? [{ imageUrl: product.imageReference, imageThumbnailUrl: product.imageThumbnail, imageDetailUrl: product.imageDetail, alt: product.name, color: null }] : []),
                 ...(product.images || []),
               ]
                 .filter(item => item?.imageUrl)
@@ -213,20 +216,16 @@ export default function ProductDetail() {
           ),
     [product],
   );
-  const activeGalleryImages = useMemo(() => {
-    if (!selectedColor) return galleryImages;
-    const colorMatches = galleryImages.filter(
-      item => normalizeColorToken(item.color) === normalizeColorToken(selectedColor),
-    );
-    if (colorMatches.length === 0) return galleryImages;
-
-    // Fotos sem cor vinculada são fotos gerais do produto e devem continuar na galeria.
-    // Assim, selecionar uma cor não faz as fotos adicionais desaparecerem.
-    const sharedImages = galleryImages.filter(item => !normalizeColorToken(item.color));
-    return Array.from(
-      new Map([...colorMatches, ...sharedImages].map(item => [item.imageUrl, item])).values(),
-    );
-  }, [galleryImages, selectedColor]);
+  const activeGalleryImages = useMemo(
+    () => selectProductColorGallery(galleryImages, selectedColor, product?.imageReference),
+    [galleryImages, product?.imageReference, selectedColor],
+  );
+  const moveGalleryImage = useCallback((offset: -1 | 1) => {
+    if (activeGalleryImages.length < 2) return;
+    const index = activeGalleryImages.findIndex(image => image.imageUrl === selectedImage);
+    const nextIndex = (Math.max(0, index) + offset + activeGalleryImages.length) % activeGalleryImages.length;
+    setSelectedImage(activeGalleryImages[nextIndex]?.imageUrl ?? null);
+  }, [activeGalleryImages, selectedImage]);
   const handleGoBack = () => {
     const from = (location.state as any)?.from;
     if (from === "/" || from === "/produtos") {
@@ -237,14 +236,30 @@ export default function ProductDetail() {
   };
 
   useEffect(() => {
-    if (activeGalleryImages.length === 0) return;
     const currentImageVisible = selectedImage
       ? activeGalleryImages.some(item => item.imageUrl === selectedImage)
       : false;
-    if (!currentImageVisible && activeGalleryImages[0]?.imageUrl) {
-      setSelectedImage(activeGalleryImages[0].imageUrl);
+    if (!currentImageVisible) {
+      setSelectedImage(activeGalleryImages[0]?.imageUrl ?? null);
     }
   }, [activeGalleryImages, selectedImage]);
+
+  useEffect(() => {
+    if (!showImageZoom) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowImageZoom(false);
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      event.preventDefault();
+      moveGalleryImage(event.key === "ArrowRight" ? 1 : -1);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [moveGalleryImage, showImageZoom]);
 
   if (!product) {
     if (productQuery.isLoading) {
@@ -272,6 +287,7 @@ export default function ProductDetail() {
       Array.from(activeGalleryImages.map(item => [item.imageUrl, item])),
     ).values(),
   );
+  const activeImage = normalizedGalleryImages.find(image => image.imageUrl === selectedImage) ?? normalizedGalleryImages[0] ?? null;
   const hasVariants = sellableVariantCatalog?.hasVariants === true;
   const publicVariants = hasVariants ? sellableVariantCatalog.variants : [];
   const colorNames = hasVariants
@@ -496,20 +512,25 @@ export default function ProductDetail() {
       <div className="l4-product-layout">
         <div className="l4-detail-gallery">
           <div className="l4-detail-gallery-surface">
-            <img
-              className="l4-product-media-image"
-              src={selectedImage || product.image}
-              alt={product.name}
-              style={styles.productImage as CSSProperties}
-              onError={(event) => {
-                retryImageWithVersion(event, selectedImage || product.image, camisaFallback, `${product.id}-hero`);
-              }}
-            />
+            {activeImage && !brokenImageUrls.has(activeImage.imageUrl) ? <button className="l4-detail-hero-button" type="button" aria-label="Ampliar imagem do produto" onClick={() => setShowImageZoom(true)}>
+              <img
+                className="l4-product-media-image"
+                src={activeImage.imageDetailUrl || activeImage.imageUrl}
+                alt={activeImage.alt || `${product.name}${selectedColor ? ` na cor ${selectedColor}` : ""}`}
+                style={styles.productImage as CSSProperties}
+                onError={() => setBrokenImageUrls(previous => new Set(previous).add(activeImage.imageUrl))}
+              />
+            </button> : <div className="l4-detail-image-unavailable" role="status">{selectedColor && !activeImage ? `Nenhuma imagem disponível para ${selectedColor}.` : "Esta imagem está indisponível."}</div>}
+            {normalizedGalleryImages.length > 1 ? <div className="l4-detail-gallery-controls" aria-label="Navegação da galeria">
+              <button type="button" aria-label="Imagem anterior" onClick={() => moveGalleryImage(-1)}>‹</button>
+              <span>{Math.max(0, normalizedGalleryImages.findIndex(image => image.imageUrl === activeImage?.imageUrl)) + 1} / {normalizedGalleryImages.length}</span>
+              <button type="button" aria-label="Próxima imagem" onClick={() => moveGalleryImage(1)}>›</button>
+            </div> : null}
           </div>
 
           {normalizedGalleryImages.length > 1 && <div className="l4-detail-thumbnails" aria-label="Fotos do produto">
             {normalizedGalleryImages.map((image, idx) => {
-              const active = (selectedImage || product.image) === image.imageUrl;
+              const active = activeImage?.imageUrl === image.imageUrl;
               return (
                 <button
                   className="l4-detail-thumbnail"
@@ -519,15 +540,13 @@ export default function ProductDetail() {
                   type="button"
                   onClick={() => setSelectedImage(image.imageUrl)}
                 >
-                  <img
+                  {brokenImageUrls.has(image.imageUrl) ? <span className="l4-detail-thumb-unavailable" aria-label="Miniatura indisponível">×</span> : <img
                     className="l4-product-media-image"
-                    src={(image as any).imageThumbnailUrl || image.imageUrl}
-                    alt={`Foto ${idx + 1}`}
+                    src={image.imageThumbnailUrl || image.imageUrl}
+                    alt={image.alt || `Foto ${idx + 1}`}
                     style={styles.thumbImage as CSSProperties}
-                    onError={(event) => {
-                      retryImageWithVersion(event, image.imageUrl, camisaFallback, `${product.id}-${idx}`);
-                    }}
-                  />
+                    onError={() => setBrokenImageUrls(previous => new Set(previous).add(image.imageUrl))}
+                  />}
                 </button>
               );
             })}
@@ -572,6 +591,9 @@ export default function ProductDetail() {
                       type="button"
                       onClick={() => {
                         setSelectedColor(color.name);
+                        const colorGallery = selectProductColorGallery(galleryImages, color.name, product.imageReference);
+                        setSelectedImage(colorGallery[0]?.imageUrl ?? null);
+                        setShowImageZoom(false);
                         if (hasVariants && selectedSize && !publicVariants.some(variant => variant.color === color.name && variant.size === selectedSize)) setSelectedSize(null);
                         trackStoreEvent("product_option_selected", { product_id: product.id, option_type: "color" });
                       }}
@@ -796,6 +818,12 @@ export default function ProductDetail() {
 
         </div>
       </div>
+      {showImageZoom && activeImage && !brokenImageUrls.has(activeImage.imageUrl) ? <div className="l4-detail-zoom" role="dialog" aria-modal="true" aria-label={`Imagem ampliada de ${product.name}`} onClick={event => { if (event.target === event.currentTarget) setShowImageZoom(false); }}>
+        <button className="l4-detail-zoom-close" type="button" aria-label="Fechar imagem ampliada" onClick={() => setShowImageZoom(false)}>×</button>
+        {normalizedGalleryImages.length > 1 ? <button className="l4-detail-zoom-nav l4-detail-zoom-prev" type="button" aria-label="Imagem anterior" onClick={() => moveGalleryImage(-1)}>‹</button> : null}
+        <img src={activeImage.imageDetailUrl || activeImage.imageUrl} alt={activeImage.alt || `${product.name}${selectedColor ? ` na cor ${selectedColor}` : ""}`} onError={() => setBrokenImageUrls(previous => new Set(previous).add(activeImage.imageUrl))} />
+        {normalizedGalleryImages.length > 1 ? <button className="l4-detail-zoom-nav l4-detail-zoom-next" type="button" aria-label="Próxima imagem" onClick={() => moveGalleryImage(1)}>›</button> : null}
+      </div> : null}
       <ProductReviews productId={product.id} />
       <RelatedProducts currentId={product.id} category={product.category} />
     </div>

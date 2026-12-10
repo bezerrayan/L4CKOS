@@ -80,7 +80,6 @@
 .apl-variant-card legend { padding: 0 6px; color: #f2f2f2; font-size: 12px; font-weight: 650; }
 .apl-variant-card .apl-fields { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 6px; }
 .apl-variant-active { display: flex !important; grid-template-columns: auto 1fr; align-items: center; gap: 8px !important; }
-.apl-variant-active input { width: auto; min-height: 18px; accent-color: var(--apl-red); }
 .apl-variant-card > small { display: block; margin-top: 9px; color: #aaa; font-size: 11px; line-height: 1.45; }
 .apl-image-main { display: grid; grid-template-columns: 100px minmax(0,1fr); align-items: center; gap: 16px; padding: 15px; border: 1px solid var(--apl-line); background: #101010; }
 .apl-main-thumb { display: grid; width: 100px; height: 116px; place-items: center; overflow: hidden; background: #080808; color: #888; font-size: 10px; text-align: center; }
@@ -93,11 +92,21 @@
 .apl-gallery li > img { width: 72px; height: 78px; object-fit: contain; background: #090909; }
 .apl-gallery li > div:nth-child(2) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px 12px; }
 .apl-gallery li > div:nth-child(2) > strong { grid-column: 1 / -1; color: #ddd; font-size: 12px; }
+.apl-gallery li > span.apl-image-unavailable { display: grid; width: 72px; height: 78px; place-items: center; background: #171717; color: #d69aa4; font-size: 10px; text-align: center; }
 .apl-image-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .apl-image-actions button { min-height: 34px; padding: 0 8px; border: 1px solid #383838; border-radius: 3px; background: #111; color: #ddd; cursor: pointer; }
+.apl-gallery-picker { display: grid; min-width: min(100%, 260px); gap: 7px; color: #c5c5c5; font-size: 12px; font-weight: 550; }
+.apl-gallery-picker [data-slot="select-trigger"] { width: 100%; min-height: 42px; border: 1px solid #3a3a3a; border-radius: 3px; background: #090909; color: #f4f4f4; }
+.apl-color-gallery-head { align-items: end; }
+.apl-gallery-warning { margin: 8px 0; padding: 10px 12px; border-left: 2px solid #e87987; background: #1a1112; color: #efb7bf; font-size: 12px; line-height: 1.5; }
+.apl-image-unavailable { display: inline-flex; align-items: center; justify-content: center; color: #d69aa4; font-size: 11px; text-align: center; }
 .apl-preview { position: sticky; top: 16px; display: grid; min-width: 0; gap: 13px; padding: 20px; border: 1px solid #303030; border-radius: 4px; background: #101010; }
 .apl-preview-image { display: grid; min-height: clamp(250px, 25vw, 360px); place-items: center; overflow: hidden; border: 1px solid #282828; background: #080808; color: #858585; font-size: 12px; }
 .apl-preview-image img { width: 100%; max-height: 340px; object-fit: contain; }
+.apl-preview-thumbnails { display: flex; gap: 7px; overflow-x: auto; padding: 2px 0 4px; }
+.apl-preview-thumbnails button { display: grid; width: 52px; height: 58px; flex: 0 0 52px; place-items: center; overflow: hidden; border: 1px solid #3a3a3a; background: #080808; color: #d69aa4; cursor: pointer; }
+.apl-preview-thumbnails button[aria-pressed="true"] { border-color: var(--apl-red); box-shadow: 0 0 0 1px var(--apl-red); }
+.apl-preview-thumbnails img { width: 100%; height: 100%; object-fit: contain; }
 .apl-preview > span { color: #aaa; font-size: 11px; }
 .apl-preview > strong { color: #fff; font-size: 18px; line-height: 1.3; }
 .apl-preview > b { color: #fff; font-size: 18px; font-variant-numeric: tabular-nums; }
@@ -148,8 +157,10 @@
   .apl-table td::before { display: block; margin-bottom: 4px; color: #888; content: attr(data-label); font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
   .apl-table td[data-label="Produto"], .apl-table td[data-label="Ações"], .apl-quick-row td { grid-column: 1 / -1; }
   .apl-variant-editor { grid-template-columns: minmax(0,1fr); }
+  .apl-gallery-head.apl-color-gallery-head { align-items: stretch; flex-direction: column; }
+  .apl-gallery-picker { width: 100%; }
   .apl-gallery li { grid-template-columns: 58px minmax(0,1fr); gap: 10px; }
-  .apl-gallery li > img { width: 58px; height: 64px; }
+  .apl-gallery li > img, .apl-gallery li > span.apl-image-unavailable { width: 58px; height: 64px; }
   .apl-gallery li > div:nth-child(2) { grid-template-columns: minmax(0,1fr); }
   .apl-gallery li > div:nth-child(2) > strong { grid-column: auto; }
   .apl-image-actions { grid-column: 1 / -1; justify-content: flex-end; }

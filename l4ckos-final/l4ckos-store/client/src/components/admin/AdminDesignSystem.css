@@ -129,14 +129,6 @@
   background: var(--admin-red);
 }
 
-.l4-admin input[type="checkbox"]:checked::before {
-  color: #fff;
-  content: "✓";
-  font-size: 12px;
-  font-weight: 900;
-  line-height: 1;
-}
-
 .l4-admin input[type="radio"] {
   border-radius: 50%;
 }
