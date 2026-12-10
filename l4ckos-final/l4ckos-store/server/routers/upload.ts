@@ -1,13 +1,14 @@
 import { Request, Router } from "express";
 import multer from "multer";
 import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { storagePut } from "../storage";
 import { AuthenticatedRequest, requireAdminUser } from "../_core/httpAuth";
 import { buildApiErrorResponse } from "../_core/appErrors";
 import { securityLog } from "../_core/security";
+import { ENV } from "../_core/env";
+import { getProductImageStorageDirectory, writeProductImageBatch } from "../productImageStorage";
 
 const router = Router();
 const MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024;
@@ -162,14 +163,6 @@ export async function buildProductImageVariants(buffer: Buffer, options: Product
   return Object.fromEntries(entries) as Record<keyof typeof PRODUCT_IMAGE_VARIANTS, Buffer>;
 }
 
-async function saveLocally(filename: string, buffer: Buffer) {
-  const uploadsDir = path.resolve(process.cwd(), "uploads");
-  await mkdir(uploadsDir, { recursive: true });
-  const filePath = path.join(uploadsDir, filename);
-  await writeFile(filePath, buffer, { flag: "wx" });
-  return `/uploads/${filename}`;
-}
-
 function buildAbsoluteUploadUrl(req: Request, relativePath: string) {
   const protocol = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
   const host = String(req.headers["x-forwarded-host"] || req.get("host") || "").split(",")[0].trim();
@@ -270,35 +263,13 @@ router.post("/", requireAdminUser, async (req, res) => {
             storagePut(`uploads/${variantFiles.banner}`, variantBuffers.banner, "image/webp"),
           ]);
           securityLog("info", "upload.saved_remote", { userId: user.id, requestIp: req.ip || "unknown", fileName: filename });
-          let responseUrls = {
+          const responseUrls = {
             originalUrl,
             thumbnailUrl,
             detailUrl,
             bannerUrl,
             storage: "remote" as const,
           };
-
-          try {
-            const [localOriginalPath, localThumbnailPath, localDetailPath, localBannerPath] = await Promise.all([
-              saveLocally(filename, buffer),
-              saveLocally(variantFiles.thumbnail, variantBuffers.thumbnail),
-              saveLocally(variantFiles.detail, variantBuffers.detail),
-              saveLocally(variantFiles.banner, variantBuffers.banner),
-            ]);
-            responseUrls = {
-              originalUrl: buildAbsoluteUploadUrl(req, localOriginalPath),
-              thumbnailUrl: buildAbsoluteUploadUrl(req, localThumbnailPath),
-              detailUrl: buildAbsoluteUploadUrl(req, localDetailPath),
-              bannerUrl: buildAbsoluteUploadUrl(req, localBannerPath),
-              storage: "remote" as const,
-            };
-          } catch (localMirrorError) {
-            securityLog("warn", "upload.local_mirror_unavailable", {
-              userId: user.id,
-              requestIp: req.ip || "unknown",
-              reason: localMirrorError instanceof Error ? localMirrorError.message : "unknown",
-            });
-          }
 
           res.json({
             success: true,
@@ -311,32 +282,65 @@ router.post("/", requireAdminUser, async (req, res) => {
             storage: responseUrls.storage,
           });
           return;
-        } catch (storageError) {
+        } catch {
           securityLog("warn", "upload.remote_storage_unavailable", {
             userId: user.id,
             requestIp: req.ip || "unknown",
-            reason: storageError instanceof Error ? storageError.message : "unknown",
+            reason: "provider_unavailable",
           });
-          const [originalPath, thumbnailPath, detailPath, bannerPath] = await Promise.all([
-            saveLocally(filename, buffer),
-            saveLocally(variantFiles.thumbnail, variantBuffers.thumbnail),
-            saveLocally(variantFiles.detail, variantBuffers.detail),
-            saveLocally(variantFiles.banner, variantBuffers.banner),
-          ]);
-          const originalUrl = buildAbsoluteUploadUrl(req, originalPath);
-          const thumbnailUrl = buildAbsoluteUploadUrl(req, thumbnailPath);
-          const detailUrl = buildAbsoluteUploadUrl(req, detailPath);
-          const bannerUrl = buildAbsoluteUploadUrl(req, bannerPath);
-          res.json({
-            success: true,
-            url: detailUrl,
-            originalUrl,
-            thumbnailUrl,
-            detailUrl,
-            bannerUrl,
-            filename,
-            storage: "local",
+          const uploadsDirectory = getProductImageStorageDirectory({
+            isProduction: ENV.isProduction,
+            cwd: process.cwd(),
+            volumeName: process.env.RAILWAY_VOLUME_NAME,
+            volumeMountPath: process.env.RAILWAY_VOLUME_MOUNT_PATH,
           });
+          if (!uploadsDirectory) {
+            res.status(503).json(buildApiErrorResponse({
+              status: 503,
+              code: "PERSISTENT_STORAGE_UNAVAILABLE",
+              message: "O armazenamento persistente de imagens está indisponível. Tente novamente mais tarde.",
+            }));
+            return;
+          }
+          const localFiles = [
+            [filename, buffer],
+            [variantFiles.thumbnail, variantBuffers.thumbnail],
+            [variantFiles.detail, variantBuffers.detail],
+            [variantFiles.banner, variantBuffers.banner],
+          ] as const;
+          let localPaths: Array<{ filename: string; relativeUrl: string }>;
+          try {
+            localPaths = await writeProductImageBatch(
+              uploadsDirectory,
+              localFiles.map(([localFilename, localBuffer]) => ({ filename: localFilename, buffer: localBuffer })),
+              { requireExistingDirectory: ENV.isProduction },
+            );
+          } catch {
+            securityLog("error", "upload.persistent_volume_write_failed", {
+              userId: user.id,
+              requestIp: req.ip || "unknown",
+              reason: "volume_write_failed",
+            });
+            res.status(503).json(buildApiErrorResponse({
+              status: 503,
+              code: "PERSISTENT_STORAGE_UNAVAILABLE",
+              message: "O armazenamento persistente de imagens está indisponível. Tente novamente mais tarde.",
+            }));
+            return;
+          }
+          const [localOriginal, localThumbnail, localDetail, localBanner] = localPaths;
+          const localOriginalUrl = buildAbsoluteUploadUrl(req, localOriginal.relativeUrl);
+          const localThumbnailUrl = buildAbsoluteUploadUrl(req, localThumbnail.relativeUrl);
+          const localDetailUrl = buildAbsoluteUploadUrl(req, localDetail.relativeUrl);
+          const localBannerUrl = buildAbsoluteUploadUrl(req, localBanner.relativeUrl);
+          const storage = ENV.isProduction ? "railway-volume" : "local-development";
+          securityLog("info", "upload.saved_local", {
+            userId: user.id,
+            requestIp: req.ip || "unknown",
+            storage,
+            fileName: filename,
+          });
+          res.json({ success: true, url: localDetailUrl, originalUrl: localOriginalUrl, thumbnailUrl: localThumbnailUrl, detailUrl: localDetailUrl, bannerUrl: localBannerUrl, filename, storage });
         }
       } catch (error) {
         securityLog("error", "upload.failed", {

@@ -1,3 +1,4 @@
+import { normalizeCatalogColorOptions, resolveCatalogColor } from "../shared/catalogImages";
 import { batchAcceptsSales, batchHasCapacity, type BatchPreview } from "../shared/preorder";
 import { readShippingSnapshot } from "./database/orderShippingSnapshot";
 import { formatCurrency } from "./utils/email/formatCurrency.js";
@@ -1224,6 +1225,26 @@ type DatabaseColumnInfo = {
   Extra?: string;
 };
 
+export function safeDatabaseErrorDiagnostic(error: unknown) {
+  const seen = new Set<unknown>();
+  const diagnostic: { name?: string; code?: string; errno?: number; sqlState?: string } = {};
+  let current: any = error;
+  for (let depth = 0; current && depth < 5 && !seen.has(current); depth += 1) {
+    if (typeof current !== "object") break;
+    seen.add(current);
+    const name = typeof current.name === "string" ? current.name : undefined;
+    const code = typeof current.code === "string" ? current.code : undefined;
+    const errno = Number(current.errno);
+    const sqlState = typeof current.sqlState === "string" ? current.sqlState : typeof current.sqlstate === "string" ? current.sqlstate : undefined;
+    if (!diagnostic.name && name && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) diagnostic.name = name;
+    if (!diagnostic.code && code && /^[A-Za-z0-9_]{1,64}$/.test(code)) diagnostic.code = code;
+    if (diagnostic.errno === undefined && Number.isSafeInteger(errno) && errno > 0) diagnostic.errno = errno;
+    if (!diagnostic.sqlState && sqlState && /^[A-Za-z0-9]{5}$/.test(sqlState)) diagnostic.sqlState = sqlState;
+    current = current.cause ?? current.originalError ?? current.driverError;
+  }
+  return diagnostic;
+}
+
 async function getDatabaseTableColumns(db: Awaited<ReturnType<typeof getDb>>, tableName: string) {
   if (!db) return [];
   const safeTableName = tableName.replace(/`/g, "``");
@@ -1367,7 +1388,7 @@ export async function createProduct(product: InsertProduct) {
     return await insertProductFromActualColumns(db, product);
   } catch (error) {
     console.warn("[db.createProduct] dynamic insert failed, falling back to drizzle insert", {
-      reason: error instanceof Error ? error.message : String(error),
+      diagnostic: safeDatabaseErrorDiagnostic(error),
     });
     return await insertProductWithLegacyFallback(db, product);
   }
@@ -1381,7 +1402,7 @@ export async function updateProduct(id: number, product: Partial<InsertProduct>)
   } catch (error) {
     console.warn("[db.updateProduct] dynamic update failed, falling back to drizzle update", {
       productId: id,
-      reason: error instanceof Error ? error.message : String(error),
+      diagnostic: safeDatabaseErrorDiagnostic(error),
     });
     return await updateProductWithLegacyFallback(db, id, product);
   }
@@ -2000,7 +2021,7 @@ export async function markOrderPaid(
         }
         continue;
       }
-      const [hasVariants] = await tx.select({ id: productVariants.id }).from(productVariants)
+      const [hasVariants] = await tx.select({ id: productVariants.id, color: productVariants.color }).from(productVariants)
         .where(eq(productVariants.productId, reservation.productId)).limit(1).for("update");
       if (hasVariants) throw new Error("Variant reservation ID missing; reconciliation required");
       const currentStock = Number(product?.stock ?? 0);
@@ -2747,28 +2768,35 @@ type ProductImageWrite = string | {
   alt?: string | null;
 };
 
-function normalizeProductImageInput(productId: number, values: ProductImageWrite[]) {
+function normalizeProductImageInput(productId: number, values: ProductImageWrite[], colorOptions: readonly string[] = []) {
   const seen = new Set<string>();
   return values.map((item, order) => {
     const image = typeof item === "string" ? { imageUrl: item } : item;
     const imageUrl = String(image.imageUrl ?? "").trim();
     if (!imageUrl || seen.has(imageUrl)) return null;
     seen.add(imageUrl);
+    const requestedColor = typeof item === "string" ? null : item.color ?? null;
+    const color = (typeof item === "string" || item.color === undefined) ? undefined : requestedColor == null || !String(requestedColor).trim()
+      ? null
+      : resolveCatalogColor(requestedColor, colorOptions);
+    if (requestedColor != null && String(requestedColor).trim() && !color) {
+      throw new ProductCatalogConflictError("Uma imagem está associada a uma cor que não está cadastrada neste produto.");
+    }
     return {
       productId,
       imageUrl,
-      imageThumbnailUrl: typeof item === "string" ? null : item.imageThumbnailUrl ?? null,
-      imageDetailUrl: typeof item === "string" ? null : item.imageDetailUrl ?? null,
-      imageBannerUrl: typeof item === "string" ? null : item.imageBannerUrl ?? null,
-      color: typeof item === "string" ? null : item.color ?? null,
-      alt: typeof item === "string" ? null : item.alt ?? null,
+      imageThumbnailUrl: typeof item === "string" ? undefined : item.imageThumbnailUrl,
+      imageDetailUrl: typeof item === "string" ? undefined : item.imageDetailUrl,
+      imageBannerUrl: typeof item === "string" ? undefined : item.imageBannerUrl,
+      color,
+      alt: typeof item === "string" ? undefined : item.alt,
       order,
     };
   }).filter((row): row is NonNullable<typeof row> => row !== null);
 }
 
-async function syncProductImages(db: ProductDatabase, productId: number, imageValues: ProductImageWrite[]) {
-  const nextRows = normalizeProductImageInput(productId, imageValues);
+async function syncProductImages(db: ProductDatabase, productId: number, imageValues: ProductImageWrite[], colorOptions: readonly string[] = []) {
+  const nextRows = normalizeProductImageInput(productId, imageValues, colorOptions);
   let columns: DatabaseColumnInfo[];
   try {
     columns = await getDatabaseTableColumns(db, "productImages");
@@ -2804,12 +2832,33 @@ async function syncProductImages(db: ProductDatabase, productId: number, imageVa
 
   for (const row of nextRows) {
     const current = byUrl.get(row.imageUrl);
-    const values = Object.fromEntries(Object.entries(row).filter(([key]) => available.has(key)));
+    const values = Object.fromEntries(Object.entries(row).filter(([key, value]) => value !== undefined && key !== "id" && available.has(key)));
     if (current) {
       const { id: _id, productId: _productId, ...updateValues } = values;
+      const missingUpdateValue = columns.find(column =>
+        column.Null === "NO" && column.Default == null && !/auto_increment|generated/i.test(column.Extra ?? "") && column.Field in updateValues && updateValues[column.Field] == null,
+      );
+      if (missingUpdateValue) {
+        throw new ProductCatalogConflictError(`A estrutura atual exige valor para ${missingUpdateValue.Field}; nenhuma alteração foi gravada.`);
+      }
       await db.update(productImages).set(updateValues as any).where(eq(productImages.id, current.id));
     } else {
-      await db.insert(productImages).values(values as any);
+      const insertValues: Record<string, unknown> = { ...values };
+      const createdAtColumn = columns.find(column => column.Field === "createdAt");
+      if (createdAtColumn && createdAtColumn.Default == null && createdAtColumn.Null === "NO" && !("createdAt" in insertValues)) {
+        insertValues.createdAt = new Date();
+      }
+      const missingRequired = columns.find(column =>
+        column.Null === "NO" && column.Default == null && !/auto_increment|generated/i.test(column.Extra ?? "") && insertValues[column.Field] == null,
+      );
+      if (missingRequired) {
+        throw new ProductCatalogConflictError(`A estrutura atual da tabela de imagens exige o campo ${missingRequired.Field}, sem valor padrão; nenhuma alteração foi gravada.`);
+      }
+      const insertColumns = Object.keys(insertValues).filter(column => available.has(column));
+      if (!insertColumns.length) throw new ProductCatalogConflictError("A estrutura atual não permite inserir a imagem com segurança.");
+      const quotedColumns = sql.raw(insertColumns.map(column => `\`${column.replace(/`/g, "``")}\``).join(", "));
+      const insertParameters = sql.join(insertColumns.map(column => sql`${insertValues[column]}`), sql`, `);
+      await db.execute(sql`insert into productImages (${quotedColumns}) values (${insertParameters})`);
     }
   }
 }
@@ -3016,13 +3065,13 @@ export async function createProductWithCatalog(input: {
       result = await insertProductFromActualColumns(txDb, input.product);
     } catch (error) {
       console.warn("[db.createProductWithCatalog] dynamic insert failed, using legacy-compatible insert", {
-        reason: error instanceof Error ? error.message : String(error),
+        diagnostic: safeDatabaseErrorDiagnostic(error),
       });
       result = await insertProductWithLegacyFallback(txDb, input.product);
     }
     const productId = Number((result as any)?.[0]?.insertId ?? (result as any)?.insertId ?? 0);
     if (!Number.isSafeInteger(productId) || productId <= 0) throw new Error("Não foi possível confirmar o cadastro do produto.");
-    await syncProductImages(txDb, productId, input.images);
+    await syncProductImages(txDb, productId, input.images, normalizeCatalogColorOptions([...normalizeCatalogColorOptions(input.product.optionColors), ...input.variants.map(variant => variant.color)]));
     await syncProductVariants(txDb, productId, input.variants, Number(input.product.price ?? 0));
     const [variantCountRow] = extractExecutedRows(await txDb.execute(
       sql`select count(*) as variantCount from productVariants where productId = ${productId}`,
@@ -3047,7 +3096,7 @@ export async function updateProductWithCatalog(input: {
     const rows = extractExecutedRows(await txDb.execute(sql`select * from products where id = ${input.id} for update`));
     if (!rows.length) throw new Error("Produto não encontrado.");
     const product = normalizeProductRow(rows[0]);
-    const existingVariants = await txDb.select({ id: productVariants.id }).from(productVariants).where(eq(productVariants.productId, input.id)).for("update");
+    const existingVariants = await txDb.select({ id: productVariants.id, color: productVariants.color }).from(productVariants).where(eq(productVariants.productId, input.id)).for("update");
     const requestedStock = input.product.stock;
     if (existingVariants.length > 0 && requestedStock !== undefined) {
       throw new ProductCatalogConflictError("O estoque agregado de um produto com variantes é calculado pelas variantes; edite o estoque de cada combinação.");
@@ -3069,11 +3118,11 @@ export async function updateProductWithCatalog(input: {
     } catch (error) {
       console.warn("[db.updateProductWithCatalog] dynamic update failed, using legacy-compatible update", {
         productId: input.id,
-        reason: error instanceof Error ? error.message : String(error),
+        diagnostic: safeDatabaseErrorDiagnostic(error),
       });
       await updateProductWithLegacyFallback(txDb, input.id, input.product);
     }
-    if (input.images !== undefined) await syncProductImages(txDb, input.id, input.images);
+    if (input.images !== undefined) await syncProductImages(txDb, input.id, input.images, normalizeCatalogColorOptions([...normalizeCatalogColorOptions(input.product.optionColors ?? product.optionColors), ...existingVariants.map(variant => variant.color), ...(input.variants ?? []).map(variant => variant.color)]));
     if (input.variants !== undefined) await syncProductVariants(txDb, input.id, input.variants, Number(input.product.price ?? product.price ?? 0));
     const persistedVariants = input.variants !== undefined
       ? extractExecutedRows(await txDb.execute(sql`select id, color, size, sku, price, stock, isActive from productVariants where productId = ${input.id} order by id`))

@@ -1,3 +1,4 @@
+import { safeDatabaseErrorDiagnostic } from "../db";
 import { purchasedSalesMode, purchasedScheduleMessages } from "../../shared/preorder";
 ﻿import { z } from "zod";
 import { adminProcedure, router } from "../_core/trpc";
@@ -158,9 +159,20 @@ export function buildProductImageList(
       }]
     : [];
 
-  return [...coverImage, ...gallery].filter(
-    (image, index, images) => images.findIndex(candidate => candidate.imageUrl === image.imageUrl) === index,
-  );
+  const byUrl = new Map<string, ProductImageInput>();
+  for (const image of [...coverImage, ...gallery]) {
+    const previous = byUrl.get(image.imageUrl);
+    byUrl.set(image.imageUrl, previous ? {
+      ...previous,
+      ...image,
+      imageThumbnailUrl: image.imageThumbnailUrl ?? previous.imageThumbnailUrl,
+      imageDetailUrl: image.imageDetailUrl ?? previous.imageDetailUrl,
+      imageBannerUrl: image.imageBannerUrl ?? previous.imageBannerUrl,
+      color: image.color ?? previous.color,
+      alt: image.alt ?? previous.alt,
+    } : image);
+  }
+  return [...byUrl.values()];
 }
 
 function sleep(ms: number) {
@@ -474,7 +486,7 @@ export const adminRouter = router({
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: error.message, cause: error });
         }
         console.error("[admin.productCreate] catalog transaction failed", {
-          reason: error instanceof Error ? error.message : String(error),
+          diagnostic: safeDatabaseErrorDiagnostic(error),
         });
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
@@ -551,7 +563,7 @@ export const adminRouter = router({
         }
         console.error("[admin.productUpdate] catalog transaction failed", {
           productId: id,
-          reason: error instanceof Error ? error.message : String(error),
+          diagnostic: safeDatabaseErrorDiagnostic(error),
         });
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
