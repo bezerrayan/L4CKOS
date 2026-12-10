@@ -150,6 +150,7 @@ type UploadedImage = {
   thumbnailUrl?: string | null;
   detailUrl?: string | null;
   bannerUrl?: string | null;
+  backgroundProcessing?: "removed" | "already-transparent" | "preserved" | "not-requested";
 };
 
 type ProductImageEntry = {
@@ -518,7 +519,7 @@ export default function Admin() {
     navigate(`/gestao/pedidos/${orderId}`);
   };
 
-  async function uploadAdminImages(files: FileList | null, mode: "single" | "multiple", target: string) {
+  async function uploadAdminImages(files: FileList | null, mode: "single" | "multiple", target: string, backgroundMode: "remove" | "preserve" = "remove") {
     if (!files || files.length === 0) return [];
 
     const allowedFiles = Array.from(files).filter(file => file.type.startsWith("image/"));
@@ -535,6 +536,7 @@ export default function Admin() {
       for (const file of allowedFiles) {
         const formData = new FormData();
         formData.append("purpose", target.startsWith("promo-") ? "promotion" : "product");
+        formData.append("backgroundMode", backgroundMode);
         formData.append("file", file);
 
         const response = await csrfFetch(apiUrl("/api/upload"), {
@@ -554,13 +556,19 @@ export default function Admin() {
           thumbnailUrl: payload.thumbnailUrl ? String(payload.thumbnailUrl) : null,
           detailUrl: payload.detailUrl ? String(payload.detailUrl) : null,
           bannerUrl: payload.bannerUrl ? String(payload.bannerUrl) : null,
+          backgroundProcessing: ["removed", "already-transparent", "preserved", "not-requested"].includes(payload.backgroundProcessing)
+            ? payload.backgroundProcessing
+            : undefined,
         });
         if (mode === "single") break;
       }
 
+      const preservedCount = uploadedImages.filter(image => image.backgroundProcessing === "preserved").length;
       showToast({
-        message: uploadedImages.length > 1 ? "Imagens enviadas com sucesso" : "Imagem enviada com sucesso",
-        duration: 2200,
+        message: preservedCount
+          ? `${preservedCount} imagem(ns) enviada(s), com fundo mantido porque a remoção automática poderia afetar a peça. Envie um arquivo PNG transparente para manter o recorte.`
+          : uploadedImages.length > 1 ? "Imagens enviadas com sucesso" : "Imagem enviada com sucesso",
+        duration: preservedCount ? 5200 : 2200,
       });
 
       return uploadedImages;
@@ -569,6 +577,32 @@ export default function Admin() {
       return [];
     } finally {
       setUploadingField(null);
+    }
+  }
+
+  async function reprocessAdminImage(imageUrl: string, mode: "remove" | "preserve"): Promise<UploadedImage | null> {
+    try {
+      const response = await csrfFetch(apiUrl("/api/upload/reprocess"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl, mode }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.detailUrl) throw new Error(payload?.message || payload?.error || "Não foi possível preparar a prévia da imagem.");
+      return {
+        url: String(payload.detailUrl),
+        originalUrl: payload.originalUrl ? String(payload.originalUrl) : null,
+        thumbnailUrl: payload.thumbnailUrl ? String(payload.thumbnailUrl) : null,
+        detailUrl: String(payload.detailUrl),
+        bannerUrl: payload.bannerUrl ? String(payload.bannerUrl) : null,
+        backgroundProcessing: ["removed", "already-transparent", "preserved", "not-requested"].includes(payload.backgroundProcessing)
+          ? payload.backgroundProcessing
+          : undefined,
+      };
+    } catch (error: any) {
+      showToast({ message: error?.message || "Não foi possível preparar a prévia da imagem.", duration: 3000 });
+      return null;
     }
   }
 
@@ -1112,6 +1146,7 @@ export default function Admin() {
           onUpdate={input => updateProductMutation.mutateAsync(input)}
           onDelete={id => deleteProductMutation.mutateAsync({ id })}
           onUpload={uploadAdminImages}
+          onReprocessImage={reprocessAdminImage}
           isUploading={uploadingField !== null}
           imageSource={resolveAdminImageUrl}
           initialSearch={productSearch}
