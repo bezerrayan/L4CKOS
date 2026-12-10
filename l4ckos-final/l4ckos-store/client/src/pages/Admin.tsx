@@ -150,6 +150,7 @@ type UploadedImage = {
   thumbnailUrl?: string | null;
   detailUrl?: string | null;
   bannerUrl?: string | null;
+  backgroundProcessing?: "removed" | "already-transparent" | "preserved" | "not-requested";
 };
 
 type ProductImageEntry = {
@@ -554,13 +555,19 @@ export default function Admin() {
           thumbnailUrl: payload.thumbnailUrl ? String(payload.thumbnailUrl) : null,
           detailUrl: payload.detailUrl ? String(payload.detailUrl) : null,
           bannerUrl: payload.bannerUrl ? String(payload.bannerUrl) : null,
+          backgroundProcessing: ["removed", "already-transparent", "preserved", "not-requested"].includes(payload.backgroundProcessing)
+            ? payload.backgroundProcessing
+            : undefined,
         });
         if (mode === "single") break;
       }
 
+      const preservedCount = uploadedImages.filter(image => image.backgroundProcessing === "preserved").length;
       showToast({
-        message: uploadedImages.length > 1 ? "Imagens enviadas com sucesso" : "Imagem enviada com sucesso",
-        duration: 2200,
+        message: preservedCount
+          ? `${preservedCount} imagem(ns) enviada(s), com fundo mantido porque a remoção automática poderia afetar a peça. Envie um arquivo PNG transparente para manter o recorte.`
+          : uploadedImages.length > 1 ? "Imagens enviadas com sucesso" : "Imagem enviada com sucesso",
+        duration: preservedCount ? 5200 : 2200,
       });
 
       return uploadedImages;
