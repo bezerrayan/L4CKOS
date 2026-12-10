@@ -1,6 +1,6 @@
 .l4-cookie-banner {
   position: fixed;
-  z-index: 300;
+  z-index: var(--l4-layer-cookie-banner);
   left: clamp(12px, 3vw, 32px);
   right: clamp(12px, 3vw, 32px);
   bottom: clamp(12px, 3vw, 28px);
@@ -105,7 +105,7 @@
 .l4-cookie-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 310;
+  z-index: var(--l4-layer-cookie-modal);
   padding: clamp(14px, 4vw, 36px);
   background: rgba(0, 0, 0, 0.72);
   display: flex;

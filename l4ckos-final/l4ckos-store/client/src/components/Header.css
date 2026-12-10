@@ -1,7 +1,7 @@
 .l4-header {
   position: sticky;
   top: 0;
-  z-index: 100;
+  z-index: var(--l4-layer-nav-drawer);
   background: rgba(8, 8, 8, 0.94);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid #242424;

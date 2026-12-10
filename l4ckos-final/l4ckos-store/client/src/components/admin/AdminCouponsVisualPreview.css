@@ -112,7 +112,7 @@
 .coupon-field small, .coupon-active-field small, .coupon-readonly-field small { color: #a4a4a4; font-size: 13px; line-height: 1.45; }
 .coupon-select-trigger { display: flex; width: 100%; min-height: 42px; justify-content: space-between; border: 1px solid #363636 !important; border-radius: 3px !important; background: #080808 !important; color: #eee !important; font-size: 14px !important; box-shadow: none !important; }
 .coupon-select-trigger[data-state="open"] { border-color: #7c1b2d !important; }
-.coupon-select-content { z-index: 1200; border-color: #3a3a3a !important; border-radius: 3px !important; background: #111 !important; color: #eee !important; box-shadow: 0 10px 30px #000 !important; }
+.coupon-select-content { z-index: var(--l4-layer-floating); border-color: #3a3a3a !important; border-radius: 3px !important; background: #111 !important; color: #eee !important; box-shadow: 0 10px 30px #000 !important; }
 .coupon-select-content [data-slot="select-item"] { min-height: 38px; color: #ddd; font-size: 14px; }
 .coupon-select-content [data-slot="select-item"][data-highlighted] { background: #242424; color: #fff; }
 .coupon-number-field { display: flex; min-width: 0; min-height: 42px; align-items: center; border: 1px solid #363636; border-radius: 3px; background: #080808; }
@@ -136,7 +136,7 @@
 .coupon-time-row > span { padding-bottom: 9px; color: #aaa; }
 .coupon-time-row input { min-height: 36px; padding-inline: 8px; text-align: center; font-variant-numeric: tabular-nums; }
 .coupon-date-help { color: #a4a4a4; font-size: 13px; line-height: 1.4; }
-.coupon-calendar-popover { z-index: 1201 !important; width: 304px !important; padding: 12px !important; border: 1px solid #383838 !important; border-radius: 4px !important; background: #101010 !important; color: #eee !important; box-shadow: 0 12px 30px #000 !important; }
+.coupon-calendar-popover { z-index: var(--l4-layer-floating); width: 304px !important; padding: 12px !important; border: 1px solid #383838 !important; border-radius: 4px !important; background: #101010 !important; color: #eee !important; box-shadow: 0 12px 30px #000 !important; }
 .coupon-calendar-heading { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 8px; }
 .coupon-calendar-heading strong { color: #eee; font-size: 14px; text-transform: capitalize; }
 .coupon-calendar-heading button { display: inline-grid; width: 32px; height: 32px; place-items: center; border: 1px solid #373737; border-radius: 3px; background: #171717; color: #ddd; cursor: pointer; }
@@ -158,7 +158,7 @@
 .coupon-live-summary .coupon-kicker { color: var(--coupon-red); }
 .coupon-live-code { margin: 12px 0; color: #fff; font-size: 23px; font-weight: 700; letter-spacing: .03em; overflow-wrap: anywhere; }
 .coupon-live-facts { display: grid; gap: 12px; margin: 14px 0 0; padding-top: 13px; border-top: 1px solid #2b2b2b; }
-.coupon-toast { position: fixed; z-index: 1300; right: 24px; bottom: 22px; max-width: min(430px, calc(100vw - 32px)); padding: 12px 15px; border: 1px solid #383838; border-left: 3px solid var(--coupon-red); background: #141414; color: #eee; font-size: 14px; }
+.coupon-toast { position: fixed; z-index: var(--l4-layer-toast); right: 24px; bottom: 22px; max-width: min(430px, calc(100vw - 32px)); padding: 12px 15px; border: 1px solid #383838; border-left: 3px solid var(--coupon-red); background: #141414; color: #eee; font-size: 14px; }
 
 @media (max-width: 1200px) {
   .coupon-table th:nth-child(4) { width: 19%; }

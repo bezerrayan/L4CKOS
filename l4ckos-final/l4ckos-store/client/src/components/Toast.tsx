@@ -11,7 +11,7 @@ export default function Toast({ toast, visible, onClose }: Props) {
   if (!toast) return null;
 
   return (
-    <div style={{ ...styles.wrapper, opacity: visible ? 1 : 0, transform: visible ? "translateY(0)" : "translateY(12px)" }}>
+    <div className="l4-toast-wrapper" style={{ ...styles.wrapper, opacity: visible ? 1 : 0, transform: visible ? "translateY(0)" : "translateY(12px)" }}>
       <div style={styles.toast}>
         <div style={styles.message}>{toast.message}</div>
         <div style={styles.actions}>
@@ -43,7 +43,6 @@ const styles: Record<string, CSSProperties> = {
     position: "fixed",
     right: 20,
     bottom: 20,
-    zIndex: 9999,
     transition: "all 0.28s cubic-bezier(.2,.9,.2,1)",
     willChange: "transform, opacity",
   },

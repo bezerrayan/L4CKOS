@@ -224,7 +224,7 @@
 .customers-detail-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: var(--l4-layer-detail-backdrop);
   border: 0;
   background: rgb(0 0 0 / 66%);
   cursor: default;
@@ -232,7 +232,7 @@
 .customers-detail-panel {
   position: fixed;
   inset: 0 0 0 auto;
-  z-index: 1201;
+  z-index: var(--l4-layer-detail-panel);
   display: flex;
   width: min(480px, calc(100vw - 24px));
   flex-direction: column;
