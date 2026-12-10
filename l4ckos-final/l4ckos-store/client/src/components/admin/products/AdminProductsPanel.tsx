@@ -615,7 +615,7 @@ export function AdminProductsPanel({ products = [], isLoading, isFetching, isErr
               {draft.imageUrl ? <div className="apl-background-controls">
                 <label>Tratamento do fundo
                   <select className="apl-native-select" value={backgroundModes[draft.imageUrl] ?? "remove"} onChange={event => setBackgroundModes(previous => ({ ...previous, [draft.imageUrl]: event.target.value as "remove" | "preserve" }))}>
-                    <option value="remove">Remover fundo · foto individual</option><option value="preserve">Manter fundo · composição ou close</option>
+                  <option value="remove">Remover · foto</option><option value="preserve">Manter · composição/close</option>
                   </select>
                 </label>
                 <div><button type="button" className="apl-secondary" disabled={processingImageIndex !== null || isSaving || isUploading} onClick={() => { void previewBackgroundChange(-1, backgroundModes[draft.imageUrl] ?? "remove"); }}>{processingImageIndex === -1 ? "Preparando…" : "Visualizar resultado"}</button><button type="button" className="apl-secondary" disabled={processingImageIndex !== null || isSaving || isUploading} onClick={() => { void previewBackgroundChange(-1, "preserve"); }}>Restaurar original</button></div>
@@ -626,7 +626,7 @@ export function AdminProductsPanel({ products = [], isLoading, isFetching, isErr
           <div className="apl-gallery-head apl-color-gallery-head">
             <label className="apl-background-mode-picker">Fundo para novos uploads
               <select className="apl-native-select" value={uploadBackgroundMode} onChange={event => setUploadBackgroundMode(event.target.value as "remove" | "preserve")}>
-                <option value="remove">Remover · fotos individuais</option><option value="preserve">Manter · composições e closes</option>
+                <option value="remove">Remover · fotos</option><option value="preserve">Manter · composição/close</option>
               </select>
             </label>
             <label className="apl-gallery-picker">Galeria para editar
@@ -668,7 +668,7 @@ export function AdminProductsPanel({ products = [], isLoading, isFetching, isErr
                   <div className="apl-background-controls">
                     <label>Tratamento do fundo
                       <select className="apl-native-select" value={backgroundModes[image.imageUrl] ?? "remove"} onChange={event => setBackgroundModes(previous => ({ ...previous, [image.imageUrl]: event.target.value as "remove" | "preserve" }))}>
-                        <option value="remove">Remover fundo · foto individual</option><option value="preserve">Manter fundo · composição ou close</option>
+                        <option value="remove">Remover · foto</option><option value="preserve">Manter · composição/close</option>
                       </select>
                     </label>
                     <div><button type="button" className="apl-secondary" disabled={processingImageIndex !== null || isSaving || isUploading} onClick={() => { void previewBackgroundChange(index, backgroundModes[image.imageUrl] ?? "remove"); }}>{processingImageIndex === index ? "Preparando…" : "Visualizar resultado"}</button><button type="button" className="apl-secondary" disabled={processingImageIndex !== null || isSaving || isUploading} onClick={() => { void previewBackgroundChange(index, "preserve"); }}>Restaurar original</button></div>
