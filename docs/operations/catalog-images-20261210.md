@@ -16,23 +16,21 @@ No schema migration is required. The DDL fixture contains structure only.
 
 Production project 5937dcf3-18ae-4df8-83f0-5bb60ec9b8db, environment 7d065409-7cc2-44ba-9fff-5524653b0484, backend service 743f3f4e-af1b-44f7-95c8-bb152e3c2f4b.
 
-A dedicated 1000 MB volume named l4ckos-commercial-images (88dd8e4d-451c-40f8-a33b-22164f246466) is STAGED, not mounted/provisioned. Patch 0cab03fe-c099-4dde-bf41-e75d7a8a7c69 also pins source to the existing active backend SHA, avoiding the old config SHA. accept-deploy was rejected by automatic approval review; no bypass was attempted.
+A dedicated 1000 MB volume named l4ckos-commercial-images (88dd8e4d-451c-40f8-a33b-22164f246466) is LIVE at /app/uploads. Backend deployment 00861628-dfaa-4953-88d2-61d7da29406e applies patch 0cab03fe-c099-4dde-bf41-e75d7a8a7c69 and pins the source to the existing active SHA fbd94b072971ca623aa52013d5e7948949a9915b.
 
-Before applying, recheck the whole environment patch for unrelated changes and refresh the inventory if uploads have changed. The externally recovered 20 files (1473921 bytes) and SHA-256 manifest are in the owner's catalog-evidence-20261210 directory, outside all worktrees. Preserve all DB references, including broken references. A volume mount hides the old directory.
+The external backup has 20 files (1473921 bytes); all names, sizes and SHA-256 hashes were verified before transfer. After mounting, all files were restored into the volume root; all 20 were served by the production app with HTTP 200 and matching SHA-256. The original files remained available through a second Railway redeploy (7a5adbe7-1825-44fa-bb5a-b5e6ea2b88c7, SUCCESS). Preserve all DB references, including broken references. The mount hides the old container directory.
 
-After an approved mount, require exact /app/uploads in mountinfo, Railway volume metadata, write permission and available capacity. Restore every backup file with exclusive create; existing same-name files must match SHA-256, otherwise STOP. Verify names, sizes and hashes against the manifest and each public URL. Do not delete orphan files/references.
+Confirmed after deployment and redeploy: exact /app/uploads mountinfo entry on ext4, 1000 MB live volume metadata, root directory writable, all original files intact. Four synthetic files generated with the production sharp version were served with HTTP 200 and matching hashes and survived redeploy; only these four test artifacts were removed afterward. A production authenticated POST /upload was not performed because no admin browser session was available. No authentication bypass was attempted.
 
 The upload implementation verifies a real mount before publishing production files. It stages all four outputs, fsyncs their contents and removes only files created by its own failed batch. Production without mounted storage returns 503. Remote provider URLs are no longer overwritten by an ephemeral local mirror.
 
 ## Release gates still open
 
-1. Apply the approved storage patch, restore and verify the commercial files.
-2. Exercise authenticated synthetic upload and catalog update; reload and compare IDs, colors, alt and all URLs.
-3. Capture an original production driver failure via the sanitized diagnostic during an authorized admin operation if it still occurs. Investigate that specific code and payload shape without logging values.
-4. Redeploy only the backend, then verify the synthetic and restored file hashes/URLs, health, Coming Soon and closed checkout.
-5. Publish frontend only after backend functional acceptance; keep existing production variables and all financial gates.
+1. Exercise authenticated synthetic POST /upload and catalog update; reload and compare IDs, colors, alt and all URLs.
+2. Capture an original production driver failure via the sanitized diagnostic during an authorized admin operation if it still occurs. Investigate that specific code and payload shape without logging values.
+3. Publish frontend only after backend functional acceptance; keep existing production variables and all financial gates.
 
-No catalog-operational verdict is permitted while steps 1-4 remain open.
+The 500-specific backend patch remains draft and is not deployed. Production used the previous backend SHA during this verification. No productUpdate request could be made; recent filtered HTTP logs contained no 500 in the selected window. This does not establish that the historical 500 is fixed. No catalog-operational verdict is permitted while steps 1-2 remain open.
 
 ## Local reproduction
 
