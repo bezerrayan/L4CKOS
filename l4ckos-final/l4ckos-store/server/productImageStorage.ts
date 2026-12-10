@@ -7,23 +7,24 @@ export type ProductImageFile = { filename: string; buffer: Buffer };
 const SAFE_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 
 /**
- * In production, local image storage is enabled only when Railway identifies
- * an attached volume mounted at the exact directory served by /uploads.
+ * In production, /app/uploads is an eligible destination only when the
+ * configured mount agrees with the path. Writes still verify the live mount in
+ * /proc/self/mountinfo before publishing any file.
  */
 export function getProductImageStorageDirectory(options: {
   isProduction: boolean;
   cwd?: string;
-  volumeName?: string;
   volumeMountPath?: string;
 }): string | null {
   const cwd = options.cwd ?? process.cwd();
   const uploadDirectory = path.resolve(cwd, "uploads");
   if (!options.isProduction) return uploadDirectory;
 
-  const volumeName = options.volumeName?.trim();
-  const volumeMountPath = options.volumeMountPath?.trim();
-  if (!volumeName || !volumeMountPath) return null;
-  return path.resolve(volumeMountPath) === uploadDirectory ? uploadDirectory : null;
+  const expectedVolumeDirectory = path.resolve("/app/uploads");
+  const configuredMountPath = options.volumeMountPath?.trim();
+  if (uploadDirectory !== expectedVolumeDirectory) return null;
+  if (configuredMountPath && path.resolve(configuredMountPath) !== expectedVolumeDirectory) return null;
+  return uploadDirectory;
 }
 
 /**

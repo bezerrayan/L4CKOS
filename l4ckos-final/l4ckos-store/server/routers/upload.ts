@@ -53,32 +53,48 @@ function sanitizeExtension(fileName: string) {
 }
 
 type ProductImageVariantOptions = {
-  removeCheckerboardBackground?: boolean;
+  removeNeutralBackground?: boolean;
 };
+type ProductImageBackgroundProcessing = "removed" | "already-transparent" | "preserved" | "not-requested";
 
-async function normalizeProductImage(buffer: Buffer, removeCheckerboardBackground: boolean) {
+function solveLinearSystem(matrix: number[][], vector: number[]) {
+  const size = vector.length;
+  const rows = matrix.map((row, index) => [...row, vector[index]]);
+  for (let column = 0; column < size; column += 1) {
+    let pivot = column;
+    for (let row = column + 1; row < size; row += 1) {
+      if (Math.abs(rows[row][column]) > Math.abs(rows[pivot][column])) pivot = row;
+    }
+    if (Math.abs(rows[pivot][column]) < 1e-8) return null;
+    [rows[column], rows[pivot]] = [rows[pivot], rows[column]];
+    const divisor = rows[column][column];
+    for (let value = column; value <= size; value += 1) rows[column][value] /= divisor;
+    for (let row = 0; row < size; row += 1) {
+      if (row === column) continue;
+      const factor = rows[row][column];
+      for (let value = column; value <= size; value += 1) rows[row][value] -= factor * rows[column][value];
+    }
+  }
+  return rows.map(row => row[size]);
+}
+
+async function normalizeProductImage(buffer: Buffer, removeNeutralBackground: boolean) {
   const normalized = sharp(buffer, { animated: false })
     .rotate()
     .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
     .ensureAlpha();
 
-  if (!removeCheckerboardBackground) {
-    return normalized.png().toBuffer();
+  if (!removeNeutralBackground) {
+    return { buffer: await normalized.png().toBuffer(), backgroundProcessing: "not-requested" as const };
   }
 
   const { data, info } = await normalized.raw().toBuffer({ resolveWithObject: true });
   const { width, height, channels } = info;
   const pixelCount = width * height;
 
-  const isNeutralLight = (pixelIndex: number, minimumChannel: number, maximumSpread: number) => {
+  const pixelChannels = (pixelIndex: number) => {
     const offset = pixelIndex * channels;
-    const red = data[offset];
-    const green = data[offset + 1];
-    const blue = data[offset + 2];
-    const alpha = data[offset + 3];
-    const minimum = Math.min(red, green, blue);
-    const maximum = Math.max(red, green, blue);
-    return alpha > 0 && minimum >= minimumChannel && maximum - minimum <= maximumSpread;
+    return [data[offset], data[offset + 1], data[offset + 2], data[offset + 3]] as const;
   };
 
   const perimeter: number[] = [];
@@ -89,25 +105,83 @@ async function normalizeProductImage(buffer: Buffer, removeCheckerboardBackgroun
     perimeter.push(y * width, y * width + width - 1);
   }
 
-  let lightEdges = 0;
-  let darkestEdge = 255;
-  let brightestEdge = 0;
+  let transparentPerimeterPixels = 0;
   for (const pixelIndex of perimeter) {
-    if (!isNeutralLight(pixelIndex, 185, 24)) continue;
-    lightEdges += 1;
+    if (pixelChannels(pixelIndex)[3] < 240) transparentPerimeterPixels += 1;
+  }
+  const unchanged = async (backgroundProcessing: ProductImageBackgroundProcessing) => ({
+    buffer: await sharp(data, { raw: info }).png().toBuffer(),
+    backgroundProcessing,
+  });
+  if (transparentPerimeterPixels / Math.max(1, perimeter.length) >= 0.72) return unchanged("already-transparent");
+
+  const edgeSamples: Array<{ x: number; y: number; red: number; green: number; blue: number }> = [];
+  for (const pixelIndex of perimeter) {
+    const [red, green, blue, alpha] = pixelChannels(pixelIndex);
+    const spread = Math.max(red, green, blue) - Math.min(red, green, blue);
+    if (alpha >= 240 && spread <= 32) {
+      edgeSamples.push({ x: pixelIndex % width, y: Math.floor(pixelIndex / width), red, green, blue });
+    }
+  }
+
+  // Only remove a neutral matte when it dominates the image border. Ambiguous
+  // edges are preserved so pale garments are never mistaken for the backdrop.
+  if (edgeSamples.length / Math.max(1, perimeter.length) < 0.72) {
+    return unchanged("preserved");
+  }
+
+  const featureCount = 6;
+  const featuresAt = (x: number, y: number) => {
+    const normalizedX = (x / Math.max(1, width - 1)) * 2 - 1;
+    const normalizedY = (y / Math.max(1, height - 1)) * 2 - 1;
+    return [1, normalizedX, normalizedY, normalizedX * normalizedX, normalizedX * normalizedY, normalizedY * normalizedY];
+  };
+  const normalMatrix = Array.from({ length: featureCount }, () => Array(featureCount).fill(0));
+  const rightSides = Array.from({ length: 3 }, () => Array(featureCount).fill(0));
+  for (const sample of edgeSamples) {
+    const features = featuresAt(sample.x, sample.y);
+    const colors = [sample.red, sample.green, sample.blue];
+    for (let row = 0; row < featureCount; row += 1) {
+      for (let column = 0; column < featureCount; column += 1) {
+        normalMatrix[row][column] += features[row] * features[column];
+      }
+      for (let channel = 0; channel < 3; channel += 1) {
+        rightSides[channel][row] += features[row] * colors[channel];
+      }
+    }
+  }
+  const background = rightSides.map(rightSide => solveLinearSystem(normalMatrix, rightSide));
+  if (background.some(channel => !channel)) return unchanged("preserved");
+  const coefficients = background as number[][];
+  const backgroundDistanceAt = (x: number, y: number, red: number, green: number, blue: number) => {
+    const normalizedX = (x / Math.max(1, width - 1)) * 2 - 1;
+    const normalizedY = (y / Math.max(1, height - 1)) * 2 - 1;
+    const xx = normalizedX * normalizedX;
+    const xy = normalizedX * normalizedY;
+    const yy = normalizedY * normalizedY;
+    const expectedRed = coefficients[0][0] + coefficients[0][1] * normalizedX + coefficients[0][2] * normalizedY + coefficients[0][3] * xx + coefficients[0][4] * xy + coefficients[0][5] * yy;
+    const expectedGreen = coefficients[1][0] + coefficients[1][1] * normalizedX + coefficients[1][2] * normalizedY + coefficients[1][3] * xx + coefficients[1][4] * xy + coefficients[1][5] * yy;
+    const expectedBlue = coefficients[2][0] + coefficients[2][1] * normalizedX + coefficients[2][2] * normalizedY + coefficients[2][3] * xx + coefficients[2][4] * xy + coefficients[2][5] * yy;
+    return Math.max(Math.abs(red - expectedRed), Math.abs(green - expectedGreen), Math.abs(blue - expectedBlue));
+  };
+  const edgeDistances = edgeSamples.map(sample => backgroundDistanceAt(sample.x, sample.y, sample.red, sample.green, sample.blue))
+    .sort((left, right) => left - right);
+  const edgeVariation = edgeDistances[Math.floor(edgeDistances.length * 0.95)] ?? 0;
+  if (edgeVariation > 24) return unchanged("preserved");
+
+  // A narrow tolerance handles flat and smoothly shaded studio backgrounds
+  // while keeping similarly light fabric opaque.
+  const tolerance = Math.min(12, Math.max(4, edgeVariation + 2));
+  const isBackgroundCandidate = (pixelIndex: number) => {
     const offset = pixelIndex * channels;
-    const luminance = Math.round((data[offset] + data[offset + 1] + data[offset + 2]) / 3);
-    darkestEdge = Math.min(darkestEdge, luminance);
-    brightestEdge = Math.max(brightestEdge, luminance);
-  }
-
-  const hasBakedCheckerboard =
-    lightEdges / Math.max(1, perimeter.length) >= 0.7 &&
-    brightestEdge - darkestEdge >= 8;
-
-  if (!hasBakedCheckerboard) {
-    return sharp(data, { raw: info }).png().toBuffer();
-  }
+    const red = data[offset];
+    const green = data[offset + 1];
+    const blue = data[offset + 2];
+    const alpha = data[offset + 3];
+    const spread = Math.max(red, green, blue) - Math.min(red, green, blue);
+    if (alpha === 0 || spread > 36) return false;
+    return backgroundDistanceAt(pixelIndex % width, Math.floor(pixelIndex / width), red, green, blue) <= tolerance;
+  };
 
   const visited = new Uint8Array(pixelCount);
   const queue = new Int32Array(pixelCount);
@@ -115,7 +189,7 @@ async function normalizeProductImage(buffer: Buffer, removeCheckerboardBackgroun
   let queueEnd = 0;
 
   const enqueue = (pixelIndex: number) => {
-    if (visited[pixelIndex] || !isNeutralLight(pixelIndex, 145, 45)) return;
+    if (visited[pixelIndex] || !isBackgroundCandidate(pixelIndex)) return;
     visited[pixelIndex] = 1;
     queue[queueEnd] = pixelIndex;
     queueEnd += 1;
@@ -134,18 +208,42 @@ async function normalizeProductImage(buffer: Buffer, removeCheckerboardBackgroun
     if (y + 1 < height) enqueue(pixelIndex + width);
   }
 
-  for (let pixelIndex = 0; pixelIndex < pixelCount; pixelIndex += 1) {
-    if (visited[pixelIndex]) data[pixelIndex * channels + 3] = 0;
+  const removed = queueEnd;
+  // Reject destructive masks. This catches cases where the backdrop and a
+  // light garment are too similar to separate safely.
+  if (removed / Math.max(1, pixelCount) > 0.92 || pixelCount - removed < pixelCount * 0.08) {
+    return unchanged("preserved");
   }
 
-  return sharp(data, { raw: info }).png().toBuffer();
+  const coreLeft = Math.floor(width * 0.35);
+  const coreRight = Math.ceil(width * 0.65);
+  const coreTop = Math.floor(height * 0.3);
+  const coreBottom = Math.ceil(height * 0.7);
+  let corePixels = 0;
+  let removedCorePixels = 0;
+  for (let y = coreTop; y < coreBottom; y += 1) {
+    for (let x = coreLeft; x < coreRight; x += 1) {
+      corePixels += 1;
+      if (visited[y * width + x]) removedCorePixels += 1;
+    }
+  }
+  if (removedCorePixels / Math.max(1, corePixels) > 0.08) {
+    return unchanged("preserved");
+  }
+
+  for (let pixelIndex = 0; pixelIndex < pixelCount; pixelIndex += 1) {
+    if (!visited[pixelIndex]) continue;
+    data[pixelIndex * channels + 3] = 0;
+  }
+
+  return { buffer: await sharp(data, { raw: info }).png().toBuffer(), backgroundProcessing: "removed" as const };
 }
 
-export async function buildProductImageVariants(buffer: Buffer, options: ProductImageVariantOptions = {}) {
-  const normalizedBuffer = await normalizeProductImage(buffer, Boolean(options.removeCheckerboardBackground));
+async function buildProductImageVariantsWithStatus(buffer: Buffer, options: ProductImageVariantOptions = {}) {
+  const normalized = await normalizeProductImage(buffer, Boolean(options.removeNeutralBackground));
   const entries = await Promise.all(
     Object.entries(PRODUCT_IMAGE_VARIANTS).map(async ([key, config]) => {
-      const output = await sharp(normalizedBuffer, { animated: false })
+      const output = await sharp(normalized.buffer, { animated: false })
         .resize({
           width: config.width,
           height: config.height,
@@ -160,7 +258,14 @@ export async function buildProductImageVariants(buffer: Buffer, options: Product
     }),
   );
 
-  return Object.fromEntries(entries) as Record<keyof typeof PRODUCT_IMAGE_VARIANTS, Buffer>;
+  return {
+    variants: Object.fromEntries(entries) as Record<keyof typeof PRODUCT_IMAGE_VARIANTS, Buffer>,
+    backgroundProcessing: normalized.backgroundProcessing,
+  };
+}
+
+export async function buildProductImageVariants(buffer: Buffer, options: ProductImageVariantOptions = {}) {
+  return (await buildProductImageVariantsWithStatus(buffer, options)).variants;
 }
 
 function buildAbsoluteUploadUrl(req: Request, relativePath: string) {
@@ -232,21 +337,25 @@ router.post("/", requireAdminUser, async (req, res) => {
         const filename = `${id}${sanitizeExtension(originalname)}`;
 
         let variantBuffers: Record<keyof typeof PRODUCT_IMAGE_VARIANTS, Buffer>;
+        let backgroundProcessing: ProductImageBackgroundProcessing;
         try {
-          variantBuffers = await buildProductImageVariants(buffer, {
-            removeCheckerboardBackground: req.body?.purpose !== "promotion",
+          const processed = await buildProductImageVariantsWithStatus(buffer, {
+            removeNeutralBackground: req.body?.purpose !== "promotion",
           });
-        } catch (processingError) {
+          variantBuffers = processed.variants;
+          backgroundProcessing = processed.backgroundProcessing;
+        } catch {
           securityLog("warn", "upload.image_processing_failed", {
             userId: user.id,
             requestIp: req.ip || "unknown",
-            reason: processingError instanceof Error ? processingError.message : "unknown",
+            reason: "image_processing_failed",
           });
-          variantBuffers = {
-            thumbnail: buffer,
-            detail: buffer,
-            banner: buffer,
-          };
+          res.status(422).json(buildApiErrorResponse({
+            status: 422,
+            code: "IMAGE_PROCESSING_FAILED",
+            message: "Não foi possível preparar as versões da imagem. Tente novamente com outro arquivo.",
+          }));
+          return;
         }
 
         const variantFiles = {
@@ -254,6 +363,62 @@ router.post("/", requireAdminUser, async (req, res) => {
           detail: `${id}-${PRODUCT_IMAGE_VARIANTS.detail.suffix}.webp`,
           banner: `${id}-${PRODUCT_IMAGE_VARIANTS.banner.suffix}.webp`,
         } as const;
+
+        const uploadsDirectory = getProductImageStorageDirectory({
+          isProduction: ENV.isProduction,
+          cwd: process.cwd(),
+          volumeMountPath: process.env.RAILWAY_VOLUME_MOUNT_PATH,
+        });
+        const localFiles = [
+          [filename, buffer],
+          [variantFiles.thumbnail, variantBuffers.thumbnail],
+          [variantFiles.detail, variantBuffers.detail],
+          [variantFiles.banner, variantBuffers.banner],
+        ] as const;
+
+        if (ENV.isProduction) {
+          if (!uploadsDirectory) {
+            res.status(503).json(buildApiErrorResponse({
+              status: 503,
+              code: "PERSISTENT_STORAGE_UNAVAILABLE",
+              message: "O armazenamento persistente de imagens está indisponível. Tente novamente mais tarde.",
+            }));
+            return;
+          }
+          let localPaths: Array<{ filename: string; relativeUrl: string }>;
+          try {
+            localPaths = await writeProductImageBatch(
+              uploadsDirectory,
+              localFiles.map(([localFilename, localBuffer]) => ({ filename: localFilename, buffer: localBuffer })),
+              { requireExistingDirectory: true },
+            );
+          } catch {
+            securityLog("error", "upload.persistent_volume_write_failed", {
+              userId: user.id,
+              requestIp: req.ip || "unknown",
+              reason: "volume_write_failed",
+            });
+            res.status(503).json(buildApiErrorResponse({
+              status: 503,
+              code: "PERSISTENT_STORAGE_UNAVAILABLE",
+              message: "O armazenamento persistente de imagens está indisponível. Tente novamente mais tarde.",
+            }));
+            return;
+          }
+          const [localOriginal, localThumbnail, localDetail, localBanner] = localPaths;
+          const originalUrl = buildAbsoluteUploadUrl(req, localOriginal.relativeUrl);
+          const thumbnailUrl = buildAbsoluteUploadUrl(req, localThumbnail.relativeUrl);
+          const detailUrl = buildAbsoluteUploadUrl(req, localDetail.relativeUrl);
+          const bannerUrl = buildAbsoluteUploadUrl(req, localBanner.relativeUrl);
+          securityLog("info", "upload.saved_local", {
+            userId: user.id,
+            requestIp: req.ip || "unknown",
+            storage: "railway-volume",
+            fileName: filename,
+          });
+          res.json({ success: true, url: detailUrl, originalUrl, thumbnailUrl, detailUrl, bannerUrl, filename, storage: "railway-volume", backgroundProcessing });
+          return;
+        }
 
         try {
           const [{ url: originalUrl }, { url: thumbnailUrl }, { url: detailUrl }, { url: bannerUrl }] = await Promise.all([
@@ -280,6 +445,7 @@ router.post("/", requireAdminUser, async (req, res) => {
             bannerUrl: responseUrls.bannerUrl,
             filename,
             storage: responseUrls.storage,
+            backgroundProcessing,
           });
           return;
         } catch {
@@ -287,12 +453,6 @@ router.post("/", requireAdminUser, async (req, res) => {
             userId: user.id,
             requestIp: req.ip || "unknown",
             reason: "provider_unavailable",
-          });
-          const uploadsDirectory = getProductImageStorageDirectory({
-            isProduction: ENV.isProduction,
-            cwd: process.cwd(),
-            volumeName: process.env.RAILWAY_VOLUME_NAME,
-            volumeMountPath: process.env.RAILWAY_VOLUME_MOUNT_PATH,
           });
           if (!uploadsDirectory) {
             res.status(503).json(buildApiErrorResponse({
@@ -302,12 +462,6 @@ router.post("/", requireAdminUser, async (req, res) => {
             }));
             return;
           }
-          const localFiles = [
-            [filename, buffer],
-            [variantFiles.thumbnail, variantBuffers.thumbnail],
-            [variantFiles.detail, variantBuffers.detail],
-            [variantFiles.banner, variantBuffers.banner],
-          ] as const;
           let localPaths: Array<{ filename: string; relativeUrl: string }>;
           try {
             localPaths = await writeProductImageBatch(
@@ -340,13 +494,13 @@ router.post("/", requireAdminUser, async (req, res) => {
             storage,
             fileName: filename,
           });
-          res.json({ success: true, url: localDetailUrl, originalUrl: localOriginalUrl, thumbnailUrl: localThumbnailUrl, detailUrl: localDetailUrl, bannerUrl: localBannerUrl, filename, storage });
+          res.json({ success: true, url: localDetailUrl, originalUrl: localOriginalUrl, thumbnailUrl: localThumbnailUrl, detailUrl: localDetailUrl, bannerUrl: localBannerUrl, filename, storage, backgroundProcessing });
         }
       } catch (error) {
         securityLog("error", "upload.failed", {
           userId: user.id,
           requestIp: req.ip || "unknown",
-          reason: error instanceof Error ? error.message : "unknown",
+          reason: "upload_failed",
         });
         res.status(500).json(buildApiErrorResponse({
           status: 500,

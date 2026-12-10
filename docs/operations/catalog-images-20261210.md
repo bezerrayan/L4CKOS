@@ -9,7 +9,8 @@ No schema migration is required. The DDL fixture contains structure only.
 - MySQL 9.7.4 with production DDL: deployed static Drizzle INSERT succeeds.
 - Ten synthetic images (five per color) persist and retain IDs/metadata after reordering and partial payloads.
 - Controlled MySQL trigger failure (errno 1644, SQLSTATE 45000) rolls back product update, image deletion and insertion.
-- Historical production 500 is NOT reproduced. Do not describe this release as fixing its root cause.
+- Production DDL matches the Drizzle schema; no migration is indicated.
+- The historical production `admin.productUpdate` 500 was reproduced three times on the old backend SHA `fbd94b072971ca623aa52013d5e7948949a9915b` for product 51. Each failure was in the `productImages` INSERT. Its original MySQL driver code was not available in those old-backend logs, so the root cause remains unconfirmed.
 - The new diagnostic logs only name, driver code, errno and SQLSTATE through nested causes. It excludes SQL, parameters, driver message and credentials.
 
 ## Storage
@@ -22,15 +23,17 @@ The external backup has 20 files (1473921 bytes); all names, sizes and SHA-256 h
 
 Confirmed after deployment and redeploy: exact /app/uploads mountinfo entry on ext4, 1000 MB live volume metadata, root directory writable, all original files intact. Four synthetic files generated with the production sharp version were served with HTTP 200 and matching hashes and survived redeploy; only these four test artifacts were removed afterward. A production authenticated POST /upload was not performed because no admin browser session was available. No authentication bypass was attempted.
 
-The upload implementation verifies a real mount before publishing production files. It stages all four outputs, fsyncs their contents and removes only files created by its own failed batch. Production without mounted storage returns 503. Remote provider URLs are no longer overwritten by an ephemeral local mirror.
+The candidate upload implementation uses the volume first in production, verifies the real mount before publishing files, stages all four outputs, fsyncs their contents and removes only files created by its own failed batch. Production without mounted storage returns 503. Remote provider storage is not required when the volume is operational.
+
+Seven authenticated production uploads returned HTTP 200 on the old backend. The associated product save failed three times; those uploads did not establish catalog persistence. Local copies of the seven originals were processed for visual review without modifying the volume. Neutral backdrops are removed only when the edge model is confident and does not cut into the garment core; ambiguous images are preserved and the API reports `backgroundProcessing: "preserved"` so the admin can tell the operator to use a transparent PNG.
 
 ## Release gates still open
 
-1. Exercise authenticated synthetic POST /upload and catalog update; reload and compare IDs, colors, alt and all URLs.
-2. Capture an original production driver failure via the sanitized diagnostic during an authorized admin operation if it still occurs. Investigate that specific code and payload shape without logging values.
-3. Publish frontend only after backend functional acceptance; keep existing production variables and all financial gates.
+1. Publish the backend candidate to the confirmed production project/environment/service, retaining deployment `7a5adbe7-1825-44fa-bb5a-b5e6ea2b88c7` / SHA `fbd94b072971ca623aa52013d5e7948949a9915b` as rollback and keeping `/app/uploads` mounted.
+2. Ask the owner to retry the product 51 save once. If it fails, correlate the sanitized MySQL code, errno and SQLSTATE with that request and diagnose the specific cause. If it succeeds, record that the old failure did not recur after publication; do not invent a historical root cause.
+3. Publish the frontend only after the real product save and reopen succeed. Keep production variables and all financial gates unchanged.
 
-The 500-specific backend patch remains draft and is not deployed. Production used the previous backend SHA during this verification. No productUpdate request could be made; recent filtered HTTP logs contained no 500 in the selected window. This does not establish that the historical 500 is fixed. No catalog-operational verdict is permitted while steps 1-2 remain open.
+Until the new backend and the owner retry are complete, the catalog is not declared operational. The frontend PR remains separate so the backend diagnostic can be exercised before the admin UI release.
 
 ## Local reproduction
 

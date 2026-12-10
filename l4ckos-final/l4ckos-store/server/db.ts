@@ -2021,7 +2021,7 @@ export async function markOrderPaid(
         }
         continue;
       }
-      const [hasVariants] = await tx.select({ id: productVariants.id, color: productVariants.color }).from(productVariants)
+      const [hasVariants] = await tx.select({ id: productVariants.id }).from(productVariants)
         .where(eq(productVariants.productId, reservation.productId)).limit(1).for("update");
       if (hasVariants) throw new Error("Variant reservation ID missing; reconciliation required");
       const currentStock = Number(product?.stock ?? 0);

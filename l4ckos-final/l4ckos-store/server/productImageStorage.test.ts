@@ -5,20 +5,19 @@ import path from "node:path";
 import { getProductImageStorageDirectory, writeProductImageBatch } from "./productImageStorage";
 
 describe("persistent product image storage", () => {
-  it("allows production fallback only for the exact Railway volume mount", () => {
+  it("allows the production path only at the dedicated volume mount", () => {
     expect(getProductImageStorageDirectory({
       isProduction: true,
       cwd: "/app",
-      volumeName: "catalog-images",
       volumeMountPath: "/app/uploads",
     })).toBe("/app/uploads");
     expect(getProductImageStorageDirectory({
       isProduction: true,
       cwd: "/app",
-      volumeName: "database-volume",
       volumeMountPath: "/var/lib/mysql",
     })).toBeNull();
-    expect(getProductImageStorageDirectory({ isProduction: true, cwd: "/app" })).toBeNull();
+    expect(getProductImageStorageDirectory({ isProduction: true, cwd: "/srv/app" })).toBeNull();
+    expect(getProductImageStorageDirectory({ isProduction: true, cwd: "/app" })).toBe("/app/uploads");
   });
 
   it("rejects an existing ordinary directory when a persistent mount is required", async () => {
