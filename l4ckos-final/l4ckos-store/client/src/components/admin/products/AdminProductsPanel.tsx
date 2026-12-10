@@ -8,6 +8,7 @@ import { generateMissingVariantOptions } from "../../../utils/productVariantDraf
 import { normalizeCatalogColorOptions, resolveCatalogColor, selectProductColorGallery } from "../../../../../shared/catalogImages";
 import { parseCurrencyToCents } from "@shared/money";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
 import "./AdminProductsPanel.css";
 
 type RouterInputs = inferRouterInputs<AppRouter>;
@@ -15,8 +16,8 @@ type RouterOutputs = inferRouterOutputs<AppRouter>;
 type Product = RouterOutputs["admin"]["productsList"][number];
 type CreateInput = RouterInputs["admin"]["productCreate"];
 type UpdateInput = RouterInputs["admin"]["productUpdate"];
-type ImageUpload = { url: string; thumbnailUrl?: string | null; detailUrl?: string | null; bannerUrl?: string | null; backgroundProcessing?: "removed" | "already-transparent" | "preserved" | "not-requested" };
-type DraftImage = { imageUrl: string; imageThumbnailUrl?: string | null; imageDetailUrl?: string | null; imageBannerUrl?: string | null; color?: string | null; alt?: string | null };
+type ImageUpload = { url: string; originalUrl?: string | null; thumbnailUrl?: string | null; detailUrl?: string | null; bannerUrl?: string | null; backgroundProcessing?: "removed" | "already-transparent" | "preserved" | "not-requested" };
+type DraftImage = { imageUrl: string; imageThumbnailUrl?: string | null; imageDetailUrl?: string | null; imageBannerUrl?: string | null; color?: string | null; alt?: string | null; backgroundProcessing?: ImageUpload["backgroundProcessing"] };
 type DraftVariant = { id?: number; name: string; color: string; size: string; sku: string; price: string; stock: string; isActive: boolean };
 type Draft = {
   name: string; category: string; description: string; price: string; stock: string;
@@ -38,7 +39,8 @@ type Props = {
   onCreate: (input: CreateInput) => Promise<unknown>;
   onUpdate: (input: UpdateInput) => Promise<unknown>;
   onDelete: (id: number) => Promise<unknown>;
-  onUpload: (files: FileList | null, mode: "single" | "multiple", target: string) => Promise<ImageUpload[]>;
+  onUpload: (files: FileList | null, mode: "single" | "multiple", target: string, backgroundMode?: "remove" | "preserve") => Promise<ImageUpload[]>;
+  onReprocessImage: (imageUrl: string, mode: "remove" | "preserve") => Promise<ImageUpload | null>;
   isUploading: boolean;
   imageSource: (value?: string | null) => string;
   initialSearch?: string;
@@ -92,7 +94,7 @@ function draftFrom(product: Product): Draft {
   };
 }
 
-export function AdminProductsPanel({ products = [], isLoading, isFetching, isError, onRetry, onRefreshProducts, isSaving, onCreate, onUpdate, onDelete, onUpload, isUploading, imageSource, initialSearch = "" }: Props) {
+export function AdminProductsPanel({ products = [], isLoading, isFetching, isError, onRetry, onRefreshProducts, isSaving, onCreate, onUpdate, onDelete, onUpload, onReprocessImage, isUploading, imageSource, initialSearch = "" }: Props) {
   const location = useLocation();
   const navigate = useNavigate();
   const productRoute = location.pathname.match(/^\/gestao\/catalogo\/produtos(?:\/(novo|\d+))?\/?$/);
@@ -114,6 +116,10 @@ export function AdminProductsPanel({ products = [], isLoading, isFetching, isErr
   const [gallerySelection, setGallerySelection] = useState<string>(SHARED_GALLERY);
   const [brokenImageUrls, setBrokenImageUrls] = useState<Set<string>>(() => new Set());
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [uploadBackgroundMode, setUploadBackgroundMode] = useState<"remove" | "preserve">("remove");
+  const [backgroundModes, setBackgroundModes] = useState<Record<string, "remove" | "preserve">>({});
+  const [backgroundPreview, setBackgroundPreview] = useState<{ index: number; beforeUrl: string; output: ImageUpload; mode: "remove" | "preserve" } | null>(null);
+  const [processingImageIndex, setProcessingImageIndex] = useState<number | null>(null);
   const hydratedPath = useRef("");
   const saveInFlight = useRef(false);
 
@@ -270,10 +276,10 @@ export function AdminProductsPanel({ products = [], isLoading, isFetching, isErr
   };
   const addUploads = async (files: FileList | null, gallery: boolean) => {
     const associatedColor = gallery ? selectedGalleryColor : null;
-    const uploads = await onUpload(files, gallery ? "multiple" : "single", gallery ? "edit-gallery" : "edit-main");
+    const uploads = await onUpload(files, gallery ? "multiple" : "single", gallery ? "edit-gallery" : "edit-main", uploadBackgroundMode);
     if (uploads.length) {
       if (gallery) {
-        const entries = uploads.map(image => ({ imageUrl: image.detailUrl || image.url, imageThumbnailUrl: image.thumbnailUrl ?? null, imageDetailUrl: image.detailUrl || image.url, imageBannerUrl: image.bannerUrl ?? null, color: associatedColor, alt: null }));
+        const entries = uploads.map(image => ({ imageUrl: image.detailUrl || image.url, imageThumbnailUrl: image.thumbnailUrl ?? null, imageDetailUrl: image.detailUrl || image.url, imageBannerUrl: image.bannerUrl ?? null, color: associatedColor, alt: null, backgroundProcessing: image.backgroundProcessing }));
         change("images", [...draft.images, ...entries]);
       } else {
         const image = uploads[0];
@@ -291,6 +297,62 @@ export function AdminProductsPanel({ products = [], isLoading, isFetching, isErr
       setNotice("Nenhuma imagem foi enviada. Revise o tipo do arquivo e tente novamente.");
     }
     setFileNonce(value => value + 1);
+  };
+
+  const previewBackgroundChange = async (index: number, mode: "remove" | "preserve") => {
+    const image = index === -1
+      ? { imageUrl: draft.imageUrl, imageDetailUrl: draft.imageDetailUrl }
+      : draft.images[index];
+    if (!image || processingImageIndex !== null) return;
+    setProcessingImageIndex(index);
+    setNotice(mode === "remove" ? "Preparando prévia sem fundo…" : "Restaurando a aparência do arquivo original…");
+    try {
+      const output = await onReprocessImage(image.imageUrl, mode);
+      if (!output?.detailUrl) {
+        setNotice("A prévia não ficou pronta. O rascunho do produto continua inalterado.");
+        return;
+      }
+      setBackgroundPreview({ index, beforeUrl: image.imageDetailUrl || image.imageUrl, output, mode });
+      setNotice("Prévia pronta. A alteração só entra no catálogo depois de salvar o produto.");
+    } catch {
+      setNotice("Não foi possível preparar a prévia. O rascunho do produto continua inalterado.");
+    } finally {
+      setProcessingImageIndex(null);
+    }
+  };
+
+  const applyBackgroundPreview = () => {
+    if (!backgroundPreview) return;
+    const { index, output } = backgroundPreview;
+    const previousImage = index === -1 ? null : draft.images[index];
+    const imageUrl = output.detailUrl || output.url;
+    if (index === -1) {
+      change("imageUrl", imageUrl);
+      change("imageThumbnailUrl", output.thumbnailUrl || "");
+      change("imageDetailUrl", output.detailUrl || output.url);
+      change("imageBannerUrl", output.bannerUrl || "");
+    } else if (previousImage) {
+      updateImage(index, {
+        imageUrl,
+        imageThumbnailUrl: output.thumbnailUrl ?? null,
+        imageDetailUrl: output.detailUrl || output.url,
+        imageBannerUrl: output.bannerUrl ?? null,
+        backgroundProcessing: backgroundPreview.mode === "preserve" ? "preserved" : output.backgroundProcessing,
+      });
+      if (draft.imageUrl === previousImage.imageUrl) {
+        change("imageUrl", imageUrl);
+        change("imageThumbnailUrl", output.thumbnailUrl || "");
+        change("imageDetailUrl", output.detailUrl || output.url);
+        change("imageBannerUrl", output.bannerUrl || "");
+      }
+    }
+    setBrokenImageUrls(previous => new Set([...previous].filter(url => url !== previousImage?.imageUrl)));
+    setBackgroundPreview(null);
+    setNotice(backgroundPreview.mode === "preserve"
+      ? "Original restaurado no rascunho; salve para aplicar."
+      : output.backgroundProcessing === "preserved" || output.backgroundProcessing === "not-requested"
+        ? "O fundo foi mantido porque a peça não pôde ser separada com segurança."
+        : "Recorte aplicado ao rascunho; salve para aplicar.");
   };
   const moveImage = (index: number, offset: -1 | 1) => {
     const visibleIndexes = galleryEntries.map(entry => entry.index);
@@ -550,10 +612,23 @@ export function AdminProductsPanel({ products = [], isLoading, isFetching, isErr
             <div>
               <strong>Imagem principal global</strong>
               <p className="apl-hint">Fallback para produtos sem galeria cadastrada por cor. A capa de cada cor é a primeira imagem da galeria daquela cor.</p>
+              {draft.imageUrl ? <div className="apl-background-controls">
+                <label>Tratamento do fundo
+                  <select className="apl-native-select" value={backgroundModes[draft.imageUrl] ?? "remove"} onChange={event => setBackgroundModes(previous => ({ ...previous, [draft.imageUrl]: event.target.value as "remove" | "preserve" }))}>
+                    <option value="remove">Remover fundo · foto individual</option><option value="preserve">Manter fundo · composição ou close</option>
+                  </select>
+                </label>
+                <div><button type="button" className="apl-secondary" disabled={processingImageIndex !== null || isSaving || isUploading} onClick={() => { void previewBackgroundChange(-1, backgroundModes[draft.imageUrl] ?? "remove"); }}>{processingImageIndex === -1 ? "Preparando…" : "Visualizar resultado"}</button><button type="button" className="apl-secondary" disabled={processingImageIndex !== null || isSaving || isUploading} onClick={() => { void previewBackgroundChange(-1, "preserve"); }}>Restaurar original</button></div>
+              </div> : null}
               <label className="apl-secondary apl-upload">{isUploading ? "Enviando…" : "Trocar imagem principal"}<input key={`cover-${fileNonce}`} type="file" accept="image/*" disabled={isUploading} onChange={event => { void addUploads(event.target.files, false); }} /></label>
             </div>
           </div>
           <div className="apl-gallery-head apl-color-gallery-head">
+            <label className="apl-background-mode-picker">Fundo para novos uploads
+              <select className="apl-native-select" value={uploadBackgroundMode} onChange={event => setUploadBackgroundMode(event.target.value as "remove" | "preserve")}>
+                <option value="remove">Remover · fotos individuais</option><option value="preserve">Manter · composições e closes</option>
+              </select>
+            </label>
             <label className="apl-gallery-picker">Galeria para editar
               <Select value={gallerySelection} onValueChange={setGallerySelection}>
                 <SelectTrigger aria-label="Selecionar galeria por cor"><SelectValue /></SelectTrigger>
@@ -590,6 +665,15 @@ export function AdminProductsPanel({ products = [], isLoading, isFetching, isErr
                     </Select>
                   </label>
                   <label>Texto alternativo<input maxLength={255} value={image.alt ?? ""} onChange={event => updateImage(index, { alt: event.target.value || null })} placeholder="Descrição da imagem" /></label>
+                  <div className="apl-background-controls">
+                    <label>Tratamento do fundo
+                      <select className="apl-native-select" value={backgroundModes[image.imageUrl] ?? "remove"} onChange={event => setBackgroundModes(previous => ({ ...previous, [image.imageUrl]: event.target.value as "remove" | "preserve" }))}>
+                        <option value="remove">Remover fundo · foto individual</option><option value="preserve">Manter fundo · composição ou close</option>
+                      </select>
+                    </label>
+                    <div><button type="button" className="apl-secondary" disabled={processingImageIndex !== null || isSaving || isUploading} onClick={() => { void previewBackgroundChange(index, backgroundModes[image.imageUrl] ?? "remove"); }}>{processingImageIndex === index ? "Preparando…" : "Visualizar resultado"}</button><button type="button" className="apl-secondary" disabled={processingImageIndex !== null || isSaving || isUploading} onClick={() => { void previewBackgroundChange(index, "preserve"); }}>Restaurar original</button></div>
+                    {image.backgroundProcessing ? <small>{image.backgroundProcessing === "removed" ? "Fundo removido nesta sessão." : image.backgroundProcessing === "preserved" ? "Fundo original preservado." : image.backgroundProcessing === "already-transparent" ? "Arquivo já tinha transparência." : "Fundo mantido."}</small> : null}
+                  </div>
                 </div>
                 <div className="apl-image-actions">
                   <button type="button" disabled={rowIndex === 0 || isSaving || isUploading} onClick={() => moveImage(index, -1)} aria-label={`Mover imagem ${imageNumber} para cima`}>↑</button>
@@ -604,6 +688,15 @@ export function AdminProductsPanel({ products = [], isLoading, isFetching, isErr
         <footer className="apl-form-footer"><span className={notice.includes("com sucesso") ? "apl-success-message" : "apl-notice"} role="status" aria-live="polite">{notice || (mode === "create" ? "Preencha os campos obrigatórios para criar o produto." : "Somente os campos alterados serão enviados.")}</span><div><button type="button" className="apl-secondary" disabled={isSaving || isUploading} onClick={cancelEdit}>Cancelar</button><button type="button" className="apl-primary" disabled={isSaving || isUploading} onClick={() => { void save(); }}>{isSaving ? (mode === "create" ? "Criando…" : "Salvando…") : mode === "create" ? "Criar produto" : "Salvar alterações"}</button></div></footer>
       </div><aside className="apl-preview" aria-label="Prévia atual do produto"><h4>Prévia da loja</h4><div className="apl-preview-image">{!previewImage ? <span>{selectedPreviewColor ? `Nenhuma imagem disponível para ${selectedPreviewColor}` : "Imagem não informada"}</span> : brokenImageUrls.has(previewImage.imageUrl) ? <span className="apl-image-unavailable">Imagem indisponível</span> : <img src={imageSource(previewImage.imageDetailUrl || previewImage.imageUrl)} alt={previewImage.alt || (draft.name ? `Prévia de ${draft.name}${selectedPreviewColor ? ` na cor ${selectedPreviewColor}` : ""}` : "Imagem do produto")} onError={() => setImageUnavailable(previewImage.imageUrl)} />}</div>{previewGallery.length > 1 ? <div className="apl-preview-thumbnails" aria-label="Miniaturas da galeria comercial">{previewGallery.map((image, index) => <button key={`${image.imageUrl}-${index}`} type="button" aria-label={`Prévia da imagem ${index + 1}`} aria-pressed={previewImage?.imageUrl === image.imageUrl} onClick={() => setPreviewImageUrl(image.imageUrl)}>{brokenImageUrls.has(image.imageUrl) ? <span aria-hidden="true">×</span> : <img src={imageSource(image.imageThumbnailUrl || image.imageUrl)} alt="" onError={() => setImageUnavailable(image.imageUrl)} />}</button>)}</div> : null}<span>{draft.category ? getCategoryLabel(draft.category) : "Categoria não selecionada"}</span><strong>{draft.name || "Nome do produto"}</strong><b>{selectedPreviewVariant && selectedPreviewVariant.previewPriceCents !== null && Number.isSafeInteger(selectedPreviewVariant.previewPriceCents) && selectedPreviewVariant.previewPriceCents >= 0 ? money(selectedPreviewVariant.previewPriceCents) : Number.isSafeInteger(previewBasePriceCents) && previewBasePriceCents > 0 ? money(previewBasePriceCents) : "Preço não informado"}</b><p>{draft.description || "Sem descrição curta."}</p><div className="apl-preview-control"><strong>Cores</strong><div role="group" aria-label="Prévia das cores">{previewColors.length ? previewColors.map(color => <button key={color} type="button" aria-pressed={selectedPreviewColor === color} onClick={() => setPreviewColor(color)}><i style={{ backgroundColor: knownColorSwatches[colorIdentity(color)] ?? "#555" }} aria-hidden="true" />{color}</button>) : <small>Não informadas</small>}</div></div><div className="apl-preview-control"><strong>Tamanhos</strong><div role="group" aria-label="Prévia dos tamanhos">{previewSizes.length ? previewSizes.map(size => <button key={size} type="button" aria-pressed={selectedPreviewSize === size} onClick={() => setPreviewSize(size)}>{size}</button>) : <small>Não informados</small>}</div></div><div className="apl-preview-selected" aria-live="polite">{draft.variants.length ? selectedPreviewVariant ? <><strong>{selectedPreviewVariant.color} / {selectedPreviewVariant.size}</strong><span>SKU {selectedPreviewVariant.sku || "pendente"} · estoque {selectedPreviewVariant.stock || "0"}</span><span>{selectedPreviewVariant.inheritsBasePrice ? "Preço herdado do produto" : "Preço específico da variante"}</span><b className={selectedPreviewVariant.isActive ? "is-active" : "is-inactive"}>{selectedPreviewVariant.isActive ? "Aprovada para o catálogo público" : "Inativa · visível somente na gestão"}</b></> : <strong>Combinação ainda não cadastrada</strong> : <span>Produto sem estoque por combinação; opções usam o estoque geral.</span>}</div><div className="apl-preview-variants"><div className="apl-preview-variants-heading"><strong>Revisão das combinações cadastradas</strong><span>{previewVariants.filter(variant => variant.isActive).length} aprovadas · {previewVariants.filter(variant => !variant.isActive).length} inativas</span></div>{previewVariants.length ? <ul>{previewVariants.map((variant, index) => <li key={variant.id ?? `preview-${index}`}><span><strong>{variant.color || "Cor pendente"} / {variant.size || "Tamanho pendente"}</strong><small>SKU {variant.sku || "pendente"} · Estoque {variant.stock || "0"}</small></span><span><b>{variant.previewPriceCents !== null && Number.isSafeInteger(variant.previewPriceCents) && variant.previewPriceCents >= 0 ? money(variant.previewPriceCents) : "Preço pendente"}</b><small>{variant.inheritsBasePrice ? "Herdado do produto" : "Preço específico"}</small><small className={variant.isActive ? "is-active" : "is-inactive"}>{variant.isActive ? "Aprovada" : "Inativa"}</small></span></li>)}</ul> : <p className="apl-hint">Sem combinações cadastradas. Gere rascunhos para conferir cor, tamanho, preço, estoque e aprovação.</p>}</div></aside></div>
     </section>}
+    <Dialog open={Boolean(backgroundPreview)} onOpenChange={open => { if (!open) setBackgroundPreview(null); }}>
+      {backgroundPreview ? <DialogContent className="apl-background-dialog" showCloseButton={false}>
+        <DialogHeader className="apl-background-dialog-header"><span className="apl-kicker">Prévia de processamento</span><DialogTitle className="apl-background-dialog-title">{backgroundPreview.mode === "preserve" ? "Original restaurado" : backgroundPreview.output.backgroundProcessing === "preserved" || backgroundPreview.output.backgroundProcessing === "not-requested" ? "Fundo mantido por segurança" : "Fundo removido"}</DialogTitle></DialogHeader>
+        <button type="button" className="apl-secondary apl-background-dialog-close" onClick={() => setBackgroundPreview(null)}>Fechar</button>
+        <div className="apl-background-comparison"><figure><figcaption>Antes</figcaption><div><img src={imageSource(backgroundPreview.beforeUrl)} alt="Imagem atual antes do processamento" /></div></figure><figure><figcaption>Resultado</figcaption><div><img src={imageSource(backgroundPreview.output.detailUrl || backgroundPreview.output.url)} alt="Imagem processada" /></div></figure></div>
+        <DialogDescription className="apl-background-dialog-description">{backgroundPreview.mode === "remove" && (backgroundPreview.output.backgroundProcessing === "preserved" || backgroundPreview.output.backgroundProcessing === "not-requested") ? "A segmentação não separou a peça com segurança, então o fundo original foi mantido." : "O original continua preservado no armazenamento. Aplicar troca apenas as referências do rascunho; é preciso salvar o produto para publicar a imagem processada."}</DialogDescription>
+        <DialogFooter className="apl-background-dialog-footer"><button type="button" className="apl-secondary" onClick={() => setBackgroundPreview(null)}>Descartar prévia</button><button type="button" className="apl-primary" onClick={applyBackgroundPreview}>{backgroundPreview.mode === "preserve" ? "Restaurar original no rascunho" : backgroundPreview.output.backgroundProcessing === "preserved" || backgroundPreview.output.backgroundProcessing === "not-requested" ? "Aplicar com fundo preservado" : "Aplicar ao rascunho"}</button></DialogFooter>
+      </DialogContent> : null}
+    </Dialog>
   </div></AdminSurface>;
 }
 
